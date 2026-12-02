@@ -37,6 +37,14 @@ module.exports = (env, argv) => {
           exclude: /node_modules/,
         },
         {
+          // react-diff-viewer-continued (v4+) ships as strict ESM and imports
+          // "react/jsx-runtime" without extension; React 17 has no "exports"
+          // map, so allow extensionless resolution for ESM files in node_modules.
+          test: /\.m?js$/,
+          include: /node_modules/,
+          resolve: { fullySpecified: false },
+        },
+        {
           test: /\.(png|jpe?g|gif|svg)$/i,
           type: "asset/resource",
         },
