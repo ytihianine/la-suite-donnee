@@ -1,5 +1,5 @@
 k8s:
-  namespace: projet-dsci
+  namespace: ytihianine
 
 helm:
   # check official links (https://github.com/argoproj/argo-helm)

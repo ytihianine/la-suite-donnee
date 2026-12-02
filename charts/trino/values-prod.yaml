@@ -164,8 +164,8 @@ trino:
     data_store: |
       connector.name=iceberg
       iceberg.catalog.type=rest
-      iceberg.rest-catalog.uri=https://polaris-catalog.lab.incubateur.finances.rie.gouv.fr/api/catalog
-      iceberg.rest-catalog.oauth2.server-uri=https://polaris-catalog.lab.incubateur.finances.rie.gouv.fr/api/catalog/v1/oauth/tokens
+      iceberg.rest-catalog.uri=https://polaris-catalog.lab.lab.sspcloud.fr/api/catalog
+      iceberg.rest-catalog.oauth2.server-uri=https://polaris-catalog.lab.lab.sspcloud.fr/api/catalog/v1/oauth/tokens
       iceberg.rest-catalog.warehouse=cat_data_store
       iceberg.rest-catalog.security=OAUTH2
       iceberg.rest-catalog.oauth2.credential=root:root
@@ -173,7 +173,7 @@ trino:
       iceberg.rest-catalog.nested-namespace-enabled=true
       iceberg.rest-catalog.vended-credentials-enabled=false
       fs.native-s3.enabled=true
-      s3.endpoint=https://minio.lab.incubateur.finances.rie.gouv.fr
+      s3.endpoint=https://minio.lab.lab.sspcloud.fr
       s3.region=us-east-1
       s3.aws-access-key=access_key
       s3.aws-secret-key=secret_key
