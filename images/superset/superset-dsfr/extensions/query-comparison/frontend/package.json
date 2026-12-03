@@ -16,12 +16,12 @@
     "@apache-superset/core": "*",
     "antd": "*",
     "react": "^17.0.2",
-    "react-dom": "^17.0.2",
-    "react-diff-viewer-continued": "*"
+    "react-dom": "^17.0.2"
+  },
+  "dependencies": {
+    "react-diff-viewer-continued": "^4.4.0"
   },
   "devDependencies": {
-    "@babel/preset-react": "^8.0.0",
-    "@babel/preset-typescript": "^8.0.0",
     "@types/react": "^17.0.0",
     "@types/react-dom": "^17.0.0",
     "copy-webpack-plugin": "^14.0.0",

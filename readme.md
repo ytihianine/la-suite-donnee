@@ -164,8 +164,8 @@ Les étapes avec `wait: true` attendent que le chart soit prêt en mode Helm ou 
 
 ```yaml
 deployment_method: argocd
-app_namespace: projet-dsci
-argocd_namespace: projet-dsci
+app_namespace: ytihianine
+argocd_namespace: ytihianine
 install_steps:
   - name: db-config
     description: "Déployer la base de données (app config) Postgres"

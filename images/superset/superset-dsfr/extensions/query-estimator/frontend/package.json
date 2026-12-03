@@ -14,13 +14,11 @@
   "description": "Query cost estimation for SQL Lab",
   "peerDependencies": {
     "@apache-superset/core": "*",
-    "antd": "^5.24.6",
+    "antd": "^5.24.6 || ^6.0.0",
     "react": "^17.0.2",
     "react-dom": "^17.0.2"
   },
   "devDependencies": {
-    "@babel/preset-react": "^8.0.0",
-    "@babel/preset-typescript": "^8.0.0",
     "@types/react": "^17.0.0",
     "@types/react-dom": "^17.0.0",
     "copy-webpack-plugin": "^14.0.0",
