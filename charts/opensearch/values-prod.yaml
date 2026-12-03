@@ -1,0 +1,41 @@
+# ==========================================================
+# OpenSearch - search engine used by OpenMetadata
+# All options: https://github.com/opensearch-project/helm-charts/blob/main/charts/opensearch/values.yaml
+# ==========================================================
+opensearch:
+  clusterName: opensearch
+  nodeGroup: ""
+  # Service name used by the applications (OpenMetadata: elasticsearch.host)
+  fullnameOverride: opensearch
+  # Must be equal to fullnameOverride (discovery.seed_hosts: <masterService>-headless)
+  masterService: opensearch
+
+  # Single node cluster
+  singleNode: true
+  replicas: 1
+
+  # Security plugin is disabled: the service is only reachable inside the cluster
+  protocol: http
+  config:
+    opensearch.yml: |
+      plugins.security.disabled: true
+      indices.query.bool.max_clause_count: 4096
+
+  opensearchJavaOpts: "-Xmx1g -Xms1g"
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256M"
+    limits:
+      cpu: "2000m"
+      memory: "2048M"
+
+  persistence:
+    enabled: true
+    size: 30Gi
+    # If using a custom storageClass, pass name here
+    # storageClass: ""
+    # Root init container to chown the volume. Disable it if your cluster
+    # forbids root containers (podSecurityContext.fsGroup is then used).
+    enableInitChown: true
