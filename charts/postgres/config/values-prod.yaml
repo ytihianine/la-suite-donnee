@@ -47,6 +47,18 @@ cnpg-cluster:
           - superset_admin_role
         passwordSecret:
           name: db-config-superset-secret
+      - name: openmetadata_admin_role
+        ensure: present
+        comment: "Role admin pour gérer la base de données de configuration d'OpenMetadata"
+        login: false
+      - name: openmetadata_admin_user
+        ensure: present
+        comment: "Utilisateur de la base de données de configuration d'OpenMetadata"
+        login: true
+        inRoles:
+          - openmetadata_admin_role
+        passwordSecret:
+          name: db-config-openmetadata-secret
   databases:
     - name: airflow_config
       ensure: present
@@ -55,4 +67,8 @@ cnpg-cluster:
     - name: superset_config
       ensure: present
       owner: superset_admin_role
+      databaseReclaimPolicy: retain
+    - name: openmetadata_config
+      ensure: present
+      owner: openmetadata_admin_role
       databaseReclaimPolicy: retain
