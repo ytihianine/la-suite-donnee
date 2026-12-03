@@ -1,0 +1,84 @@
+# ==========================================================
+# OpenMetadata server
+# All options: https://github.com/open-metadata/openmetadata-helm-charts/blob/main/charts/openmetadata/values.yaml
+# ==========================================================
+openmetadata:
+  openmetadata:
+    config:
+      # Search engine - project OpenSearch deployment (charts/opensearch)
+      # host must be equal to opensearch.fullnameOverride in charts/opensearch/values-prod.yaml
+      elasticsearch:
+        host: opensearch
+        searchType: opensearch
+        port: 9200
+        scheme: http
+
+      # Config & Metadata database - project CNPG cluster (charts/postgres/config)
+      # The role, user and database are declared in charts/postgres/config/values-prod.yaml
+      database:
+        host: db-config-prod-rw
+        port: 5432
+        driverClass: org.postgresql.Driver
+        dbScheme: postgresql
+        databaseName: openmetadata_config
+        auth:
+          username: openmetadata_admin_user
+          password:
+            secretRef: openmetadata-secret
+            secretKey: db-password
+        dbParams: "sslmode=disable"
+
+      # Pipeline service client - project Airflow deployment (charts/airflow)
+      # The Airflow image must contain openmetadata-managed-apis and
+      # openmetadata-ingestion (see images/airflow/requirements.txt) with the
+      # same version as the OpenMetadata server.
+      pipelineServiceClientConfig:
+        enabled: true
+        type: airflow
+        # URL used by Airflow to call back OpenMetadata (OpenMetadata k8s service)
+        metadataApiEndpoint: http://openmetadata:8585/api
+        airflow:
+          # Airflow 3 API server service: <airflow release name>-api-server
+          apiEndpoint: http://airflow-api-server:8080
+          auth:
+            enabled: true
+            # Must be equal to airflow.webserver.defaultUser.username in charts/airflow/values-prod.yaml
+            username: airflow_admin
+            password:
+              secretRef: openmetadata-secret
+              secretKey: airflow-password
+
+      # Key used to encrypt the secrets stored in the database
+      fernetkey:
+        secretRef: openmetadata-secret
+        secretKey: fernet-key
+
+      # Basic authentication: the first admin logs in with
+      # <initialAdmins[0]>@<principalDomain> (default admin@open-metadata.org / admin)
+      authorizer:
+        initialAdmins:
+          - "admin"
+        principalDomain: "open-metadata.org"
+      authentication:
+        provider: "basic"
+
+  # Ingress configuration
+  ingress:
+    enabled: true
+    className: "nginx"
+    annotations:
+      argocd.argoproj.io/ignore-healthcheck: "true"
+    hosts:
+      - host: openmetadata.lab.sspcloud.fr
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls: []
+
+  resources: {}
+    # requests:
+    #   cpu: 500m
+    #   memory: 1Gi
+    # limits:
+    #   cpu: "2"
+    #   memory: 4Gi

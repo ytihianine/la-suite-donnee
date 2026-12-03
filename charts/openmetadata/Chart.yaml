@@ -1,0 +1,13 @@
+apiVersion: v2
+name: openmetadata
+description: OpenMetadata umbrella chart
+type: application
+version: 0.1.0
+appVersion: "1.0"
+
+# Dependencies (search engine, database, Airflow) are deployed by the project charts:
+# charts/opensearch, charts/postgres/config and charts/airflow
+dependencies:
+- name: openmetadata
+  version: 2.1.1
+  repository: https://helm.open-metadata.org/
