@@ -117,3 +117,22 @@ install_steps:
     chart: charts/polaris
     manifest: charts/polaris/manifest.yaml
     release_name: polaris
+  # ===========================
+  # OpenSearch installation step
+  # ===========================
+  - name: opensearch
+    description: "Déployer OpenSearch dans le namespace"
+    enable: false
+    chart: charts/opensearch
+    manifest: charts/opensearch/manifest.yaml
+    release_name: opensearch
+  # ===========================
+  # OpenMetadata installation step
+  # Requires the db-config, airflow and opensearch steps
+  # ===========================
+  - name: openmetadata
+    description: "Déployer OpenMetadata dans le namespace"
+    enable: false
+    chart: charts/openmetadata
+    manifest: charts/openmetadata/manifest.yaml
+    release_name: openmetadata
