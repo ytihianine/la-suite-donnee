@@ -14,19 +14,19 @@
   "description": "",
   "peerDependencies": {
     "@apache-superset/core": "*",
-    "antd": "^5.24.6 || ^6.0.0",
+    "antd": "^5.26.0",
     "react": "^17.0.2",
     "react-dom": "^17.0.2"
   },
   "devDependencies": {
-    "@types/react": "^19.0.10",
+    "@types/react": "^17.0.94",
     "copy-webpack-plugin": "^14.0.0",
     "install": "^0.13.0",
-    "npm": "^11.1.0",
-    "ts-loader": "^9.5.2",
-    "typescript": "^5.8.2",
-    "webpack": "^5.98.0",
-    "webpack-cli": "^7.0.0",
-    "webpack-dev-server": "^6.0.0"
+    "npm": "^12.2.3",
+    "ts-loader": "^9.6.2",
+    "typescript": "^6.0.3",
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.1",
+    "webpack-dev-server": "^6.1.0"
   }
 }
