@@ -8,6 +8,8 @@ charts=(
   charts/airflow
   charts/trino
   charts/polaris
+  charts/opensearch
+  charts/openmetadata
   charts/renovatebot
   charts/postgres/config
   charts/postgres/data

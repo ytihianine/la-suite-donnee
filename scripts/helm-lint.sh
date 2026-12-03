@@ -9,6 +9,8 @@ helm repo add trinodb https://trinodb.github.io/charts/
 helm repo add polaris https://downloads.apache.org/polaris/helm-chart
 helm repo add renovatebot https://docs.renovatebot.com/helm-charts
 helm repo add cnpg https://cloudnative-pg.github.io/charts
+helm repo add opensearch https://opensearch-project.github.io/helm-charts/
+helm repo add open-metadata https://helm.open-metadata.org/
 helm repo update
 
 # Lint each Helm chart
@@ -17,6 +19,8 @@ charts=(
   charts/airflow
   charts/trino
   charts/polaris
+  charts/opensearch
+  charts/openmetadata
   charts/renovatebot
   charts/postgres/config
   charts/postgres/data
