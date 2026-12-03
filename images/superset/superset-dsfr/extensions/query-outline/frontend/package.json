@@ -23,8 +23,8 @@
   "peerDependencies": {
     "@apache-superset/core": "*",
     "antd": "^5.26.0",
-    "react": "^17.0.2",
-    "react-dom": "^17.0.2"
+    "react": "^17.0.2 || ^19.0.0",
+    "react-dom": "^17.0.2 || ^19.0.0"
   },
   "dependencies": {
     "@polyglot-sql/sdk": "^0.14.4"
@@ -32,8 +32,8 @@
   "devDependencies": {
     "@apache-superset/core": "^0.1.0",
     "@types/jest": "^30.0.0",
-    "@types/react": "^17.0.94",
-    "@types/react-dom": "^17.0.26",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "css-loader": "^7.1.5",
     "jest": "^30.5.2",
     "style-loader": "^4.0.0",

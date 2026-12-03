@@ -15,15 +15,15 @@
   "peerDependencies": {
     "@apache-superset/core": "*",
     "antd": "^5.26.0",
-    "react": "^17.0.2",
-    "react-dom": "^17.0.2"
+    "react": "^17.0.2 || ^19.0.0",
+    "react-dom": "^17.0.2 || ^19.0.0"
   },
   "dependencies": {
     "react-diff-viewer-continued": "^4.4.0"
   },
   "devDependencies": {
-    "@types/react": "^17.0.94",
-    "@types/react-dom": "^17.0.26",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "copy-webpack-plugin": "^14.0.0",
     "install": "^0.13.0",
     "npm": "^12.2.3",
