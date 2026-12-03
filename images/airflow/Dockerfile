@@ -9,10 +9,6 @@ FROM apache/airflow:${AIRFLOW_VERSION}
 USER root
 WORKDIR /app
 
-# Add Nubonyxia cert
-COPY images/customCA.crt /usr/local/share/ca-certificates/customCA.crt
-RUN update-ca-certificates
-
 # Switch back to airflow user
 USER airflow
 
