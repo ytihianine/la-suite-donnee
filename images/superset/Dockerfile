@@ -1,6 +1,7 @@
 # Define ARGS (Defaults, overridden in GitLab CI)
 ARG SUPERSET_REPO=apache/superset
-ARG SUPERSET_VERSION=6.1.0-py312
+ARG SUPERSET_VERSION=6.1.0
+ARG SUPERSET_PY_VERSION=py312
 ARG DSFR_VERSION=1.15.2
 ARG DSFR_CHART_VERSION=2.1.1
 ARG USE_DSFR=true
@@ -83,7 +84,7 @@ RUN bash /app/images/superset/build-extensions.sh \
 # ------------------------------------------
 ARG SUPERSET_VERSION
 ARG SUPERSET_REPO
-FROM ${SUPERSET_REPO}:${SUPERSET_VERSION} AS superset_custom_img
+FROM ${SUPERSET_REPO}:${SUPERSET_VERSION}-${SUPERSET_PY_VERSION} AS superset_custom_img
 
 # Must repeat ARG here to be able to use it in this stage
 ARG SUPERSET_VERSION
