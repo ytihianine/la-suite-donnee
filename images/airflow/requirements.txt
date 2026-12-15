@@ -10,5 +10,5 @@ pyiceberg[s3fs,pandas,pyarrow,sql-postgres]==0.12.0
 trino==0.340.0
 duckdb==2.0.1
 dbt-postgres==1.11.0
-dbt-trino==1.1.1
+dbt-trino==1.12.0
 apache-airflow-providers-trino==7.0.1
