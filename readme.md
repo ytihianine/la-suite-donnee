@@ -22,6 +22,12 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
     - [Ordre de déploiement](#ordre-de-déploiement)
     - [Tester une branche pour une seule application](#tester-une-branche-pour-une-seule-application)
     - [Désactiver une application](#désactiver-une-application)
+  - [Dépôt privé](#dépôt-privé)
+    - [Configurer l'accès](#configurer-laccès)
+    - [Enregistrement du dépôt dans ArgoCD](#enregistrement-du-dépôt-dans-argocd)
+    - [Renouveler le jeton](#renouveler-le-jeton)
+    - [Repasser à un dépôt public](#repasser-à-un-dépôt-public)
+    - [Migrer depuis `argocd-add-repo`](#migrer-depuis-argocd-add-repo)
   - [Tester un chart sans ArgoCD](#tester-un-chart-sans-argocd)
   - [Migrer un déploiement existant](#migrer-un-déploiement-existant)
   - [Commandes disponibles](#commandes-disponibles)
@@ -64,7 +70,7 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
 ### Initialiser le dépôt
 1. Créer et cloner votre dépôt
 
-* Créez un nouveau dépôt Git privé vide.
+* Créez un nouveau dépôt Git privé vide. En mode `argocd`, ArgoCD aura besoin d'un jeton pour le lire (voir [Dépôt privé](#dépôt-privé)).
 * Clonez-le sur votre machine puis placez-vous dans le dossier du projet :
 
 ```bash
@@ -132,7 +138,7 @@ Le fichier [install.yaml](ansible/vars/install.yaml) contient les étapes d'exé
 3. Choisir la méthode de déploiement et les applications
 
 Dans [install.yaml](ansible/vars/install.yaml), choisissez `deployment_method` :
-- `argocd` : l'installateur amorce l'App of Apps, puis ArgoCD déploie depuis Git les applications activées dans le catalogue [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Renseignez `argocd_repo_url` et `argocd_target_revision` avec votre dépôt et sa révision.
+- `argocd` : l'installateur amorce l'App of Apps, puis ArgoCD déploie depuis Git les applications activées dans le catalogue [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Renseignez `argocd_repo_url` et `argocd_target_revision` avec votre dépôt et sa révision. Si ce dépôt est privé, renseignez aussi `argocd_repo_private: true` et le fichier d'identifiants (voir [Dépôt privé](#dépôt-privé)).
 - `helm` : l'installateur installe avec Helm chaque chart dont l'étape est activée dans `install.yaml`.
 
 Chaque application se configure dans son chart, sous `charts/` (values et secrets).
@@ -154,7 +160,7 @@ make setup-dev-env
 source env/bin/activate
 ```
 
-La commande `make setup-dev-env` exécute `create-py-env`, `install-py-packages` et `install-pre-commit`.
+La commande `make setup-dev-env` exécute `create-py-env`, `install-py-packages`, `install-pre-commit` et `create-repo-credentials`. Cette dernière copie le modèle [.argocd-repo-credentials.example.yaml](.argocd-repo-credentials.example.yaml) en `.argocd-repo-credentials.yaml`, lisible par votre seul utilisateur, s'il n'existe pas encore. Ce fichier n'est utilisé qu'avec un dépôt privé (voir [Dépôt privé](#dépôt-privé)).
 
 **2. Configurer Ansible**
 
@@ -180,8 +186,9 @@ Le fichier de variables Ansible [install.yaml](ansible/vars/install.yaml) défin
 | `argocd_namespace` | Namespace d'ArgoCD, où vivent les Applications ArgoCD |
 | `argocd_repo_url` | Mode `argocd` : dépôt Git lu par ArgoCD, c'est-à-dire votre dépôt |
 | `argocd_target_revision` | Mode `argocd` : révision suivie par défaut (branche, tag ou commit) |
+| `argocd_repo_private` | Mode `argocd` : `true` si le dépôt est privé, `false` (par défaut) s'il est public. Voir [Dépôt privé](#dépôt-privé) |
 
-Ces namespaces doivent déjà exister. En mode `argocd`, lorsque l'étape `app-of-apps` est activée, l'installateur refuse de démarrer si `argocd_repo_url` ou `argocd_target_revision` est vide.
+Ces namespaces doivent déjà exister. En mode `argocd`, lorsque l'étape `app-of-apps` est activée, l'installateur refuse de démarrer si `argocd_repo_url` ou `argocd_target_revision` est vide, ou si le dépôt est privé et que ses identifiants sont absents ou incomplets.
 
 **Choisir les étapes à exécuter**
 
@@ -257,23 +264,9 @@ Si ArgoCD a été installé avant l'App of Apps, relancez l'étape `argocd` seul
 Si vous souhaitez installer la CLI d'ArgoCD, renseignez `enable: true` pour l'étape `argocd-cli` dans votre fichier [install.yaml](ansible/vars/install.yaml).
 Le playbook télécharge la dernière version de la CLI et l'installe dans `/usr/local/bin` (droits d'admin requis).
 
-**Ajouter des dépôts à ArgoCD**
+**Accès d'ArgoCD à votre dépôt**
 
-Si vous souhaitez enregistrer des dépôts Git dans ArgoCD, renseignez `enable: true` pour l'étape `argocd-add-repo` dans votre fichier [install.yaml](ansible/vars/install.yaml).
-
-Mettre à jour la liste des dépôts dans [main.yaml](ansible/roles/apps/argocd-add-repo/vars/main.yaml) :
-
-```yaml
-# Template
-repo:
-  - url: ""
-    name: ""
-    project: ""
-    username: ""
-    password: ""
-    proxy: "" # Laisser vide si pas de proxy
-    no_proxy: ""
-```
+Si votre dépôt est privé, l'étape `app-of-apps` fournit à ArgoCD les identifiants qui lui permettent de le lire. Voir [Dépôt privé](#dépôt-privé).
 
 **Renovatebot**
 
@@ -498,7 +491,7 @@ Le script [install.py](install.py) affiche le récapitulatif des étapes de [ins
 
 Pour les étapes qui demandent des privilèges (par exemple `argocd-cli`), écrivez le mot de passe sudo dans un fichier `.become-password` à la racine du projet, ignoré par Git : l'installateur le transmet à chaque commande (`--become-password-file`).
 
-En mode `argocd`, l'installateur ne sert qu'à amorcer : il installe ArgoCD et ses outils si les étapes correspondantes sont activées, puis crée l'Application racine `app-of-apps`. Ensuite, tout passe par Git : pour activer ou désactiver une application, ou changer sa révision, modifiez le catalogue et poussez la modification (voir [App of Apps](#app-of-apps)). Relancez l'installateur seulement pour changer le dépôt, la révision par défaut ou les namespaces d'`install.yaml` : l'Application racine existante est alors mise à jour.
+En mode `argocd`, l'installateur ne sert qu'à amorcer : il installe ArgoCD et ses outils si les étapes correspondantes sont activées, puis crée l'Application racine `app-of-apps`. Ensuite, tout passe par Git : pour activer ou désactiver une application, ou changer sa révision, modifiez le catalogue et poussez la modification (voir [App of Apps](#app-of-apps)). Relancez l'installateur seulement pour changer le dépôt, sa visibilité, la révision par défaut ou les namespaces d'`install.yaml`, ou pour renouveler le jeton d'un dépôt privé : l'Application racine existante et les identifiants du dépôt sont alors mis à jour (voir [Dépôt privé](#dépôt-privé)).
 
 ## App of Apps
 
@@ -597,6 +590,98 @@ kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type me
 3. Désactivez l'entrée dans le catalogue et poussez la modification. L'App of Apps supprime l'Application, et le finalizer supprime ses ressources.
 4. Vérifiez qu'il ne reste rien. Kubernetes conserve notamment les PVC créés par les StatefulSets : `kubectl get pvc -n <app_namespace>`.
 
+## Dépôt privé
+
+En mode `argocd`, ArgoCD lit les charts et le catalogue dans le dépôt `argocd_repo_url`. Il lit un dépôt public sans identifiants. Pour un dépôt privé, l'installateur lui fournit un nom d'utilisateur et un jeton d'accès, lus dans un fichier local qui n'est jamais versionné.
+
+Seul l'accès HTTPS par jeton est pris en charge : l'URL du dépôt doit commencer par `https://`. Les clés SSH ne le sont pas.
+
+### Configurer l'accès
+
+1. Créer un jeton en lecture seule, limité à votre dépôt :
+   - **GitHub** : un jeton *fine-grained* (*Settings* > *Developer settings* > *Personal access tokens* > *Fine-grained tokens*), limité au dépôt, avec la permission `Contents: Read-only`. Le nom d'utilisateur est votre identifiant GitHub.
+   - **GitLab** : un *deploy token* (*Settings* > *Repository* > *Deploy tokens*) avec le scope `read_repository`. Le nom d'utilisateur est celui que GitLab affiche à la création du jeton.
+
+2. Écrire les identifiants dans le fichier `.argocd-repo-credentials.yaml`, à la racine du projet. Ce fichier est ignoré par Git et exclu des builds Docker. `make setup-dev-env` le crée à partir du modèle versionné [.argocd-repo-credentials.example.yaml](.argocd-repo-credentials.example.yaml), avec des champs vides et une lecture limitée à votre utilisateur. Renseignez la copie, jamais le modèle :
+
+```yaml
+username: mon-utilisateur
+token: github_pat_xxx
+```
+
+Si le fichier n'existe pas, créez-le avec `make create-repo-credentials`, qui ne remplace jamais un fichier existant. Si vous le créez autrement, limitez-en la lecture à votre utilisateur :
+
+```bash
+chmod 600 .argocd-repo-credentials.yaml
+```
+
+3. Déclarer le dépôt comme privé dans [install.yaml](ansible/vars/install.yaml) :
+
+```yaml
+argocd_repo_url: https://github.com/mon-organisation/ma-suite-donnee.git
+argocd_repo_private: true
+```
+
+4. Lancer l'installateur (`make install-la-suite-donnee`). Le récapitulatif affiche le dépôt suivi de la mention `(private)`.
+
+En mode `argocd`, lorsque l'étape `app-of-apps` est activée et le dépôt privé, l'installateur vérifie la configuration avant toute exécution. Il refuse de démarrer si :
+
+- l'URL du dépôt ne commence pas par `https://` ;
+- le fichier `.argocd-repo-credentials.yaml` est absent, n'est pas un YAML valide ou ne contient pas de `username` et de `token` non vides.
+
+Dans tous les modes, il refuse aussi une valeur d'`argocd_repo_private` autre que `true` ou `false`. Les messages d'erreur nomment le fichier ou le champ en cause, jamais le jeton. Le jeton n'apparaît pas non plus dans les commandes affichées par l'installateur, ni dans la sortie d'Ansible : seul le chemin du fichier est transmis aux playbooks.
+
+En mode `helm`, ArgoCD n'est pas utilisé et le fichier d'identifiants n'est pas lu.
+
+### Enregistrement du dépôt dans ArgoCD
+
+Avant de créer ou de mettre à jour l'Application racine, l'étape `app-of-apps` enregistre les identifiants dans un Secret `app-of-apps-repo` du namespace `argocd_namespace`. Ce Secret porte le label `argocd.argoproj.io/secret-type: repository` : ArgoCD l'utilise pour lire `argocd_repo_url`, pour l'Application racine comme pour toutes les Applications qu'elle génère.
+
+L'utilisateur qui lance l'installateur doit pouvoir créer, modifier et supprimer des Secrets dans `argocd_namespace`. C'est le cas s'il y a installé ArgoCD.
+
+Ce Secret n'est pas versionné dans Git : l'App of Apps ne le recrée pas s'il est supprimé. Pour le recréer, relancez l'installateur avec la seule étape `app-of-apps` activée.
+
+Pour vérifier les dépôts enregistrés dans ArgoCD :
+
+```bash
+kubectl get secret -n <argocd_namespace> -l argocd.argoproj.io/secret-type=repository
+```
+
+Si ArgoCD ne peut pas lire le dépôt, par exemple parce que le jeton est invalide ou a expiré, l'attente de l'App of Apps échoue à la fin du délai `wait_timeout`. Le message de l'installateur reprend l'erreur signalée par ArgoCD sur l'Application racine (par exemple `authentication required`) et rappelle le fichier d'identifiants à vérifier.
+
+### Renouveler le jeton
+
+1. Écrivez le nouveau jeton dans `.argocd-repo-credentials.yaml`.
+2. Dans [install.yaml](ansible/vars/install.yaml), n'activez que l'étape `app-of-apps`.
+3. Lancez `make install-la-suite-donnee`.
+
+Le Secret `app-of-apps-repo` est mis à jour en place, sans en créer un second. ArgoCD utilise le nouveau jeton dès sa prochaine lecture du dépôt.
+
+### Repasser à un dépôt public
+
+Passez `argocd_repo_private` à `false` dans [install.yaml](ansible/vars/install.yaml), puis relancez l'étape `app-of-apps`. L'installateur supprime le Secret `app-of-apps-repo` et ArgoCD lit le dépôt sans identifiants. Les dépôts enregistrés par un autre moyen, par exemple avec `argocd repo add`, ne sont pas modifiés.
+
+Vous pouvez ensuite supprimer `.argocd-repo-credentials.yaml` et révoquer le jeton.
+
+### Migrer depuis `argocd-add-repo`
+
+Les versions précédentes de l'installateur enregistraient les dépôts avec une étape `argocd-add-repo` (commande `argocd repo add`, identifiants dans un fichier versionné). Cette étape a été supprimée. Les dépôts qu'elle a enregistrés restent dans ArgoCD, dans des Secrets nommés `repo-<identifiant>`.
+
+Si votre dépôt de déploiement a été enregistré ainsi, ne gardez pas les deux entrées : avec deux Secrets pour la même URL, rien ne garantit lequel ArgoCD utilise.
+
+1. Configurez l'accès comme décrit dans [Configurer l'accès](#configurer-laccès), sans lancer l'installateur.
+2. Repérez l'ancien Secret, celui dont l'URL est `argocd_repo_url`. Cette commande affiche le nom et l'URL de chaque dépôt enregistré :
+
+   ```bash
+   kubectl get secret -n <argocd_namespace> -l argocd.argoproj.io/secret-type=repository \
+     -o go-template='{{range .items}}{{.metadata.name}} {{.data.url | base64decode}}{{"\n"}}{{end}}'
+   ```
+
+3. Supprimez-le : `kubectl delete secret <nom> -n <argocd_namespace>`. À partir de ce moment, ArgoCD ne peut plus lire le dépôt : les workloads continuent de tourner, seule la synchronisation est suspendue.
+4. Dans [install.yaml](ansible/vars/install.yaml), n'activez que l'étape `app-of-apps` et lancez `make install-la-suite-donnee`. L'installateur crée le Secret `app-of-apps-repo` et la synchronisation reprend.
+
+Si vous aviez renseigné des identifiants dans l'ancien fichier `ansible/roles/apps/argocd-add-repo/vars/main.yaml` et les aviez poussés, ils restent lisibles dans l'historique Git : révoquez-les.
+
 ## Tester un chart sans ArgoCD
 
 Chaque chart applicatif est un chart Helm autonome : vous pouvez le déployer avec Helm seul, sans ArgoCD ni l'App of Apps, par exemple pour tester une modification.
@@ -639,7 +724,7 @@ Cette procédure s'applique à un déploiement dont les Applications ArgoCD ont 
    - Vérifiez que le catalogue [values-prod.yaml](charts/app-of-apps/values-prod.yaml) active exactement les applications déjà déployées. Une Application existante absente du catalogue n'est ni modifiée ni supprimée, mais elle reste hors de l'App of Apps.
 2. **Localiser ArgoCD.** Vérifiez où tourne ArgoCD avec `helm list -n <namespace>`, puis alignez `argocd_namespace` sur ce namespace.
 3. **Mettre ArgoCD à jour.** N'activez que l'étape `argocd` et lancez l'installateur (`make install-la-suite-donnee`). Cela ajoute l'évaluation de la santé des Applications.
-4. **Amorcer l'App of Apps.** N'activez que l'étape `app-of-apps`, les étapes `argocd-cli` et `argocd-add-repo` ayant déjà été faites, et lancez l'installateur en mode `argocd`.
+4. **Amorcer l'App of Apps.** Si votre dépôt est privé, configurez d'abord son accès (voir [Dépôt privé](#dépôt-privé)). N'activez que l'étape `app-of-apps` et lancez l'installateur en mode `argocd`.
 5. **Vérifier.**
    - `kubectl get applications -n <argocd_namespace>` : les Applications portent les mêmes noms qu'avant et sont toutes `Synced` et `Healthy`, de même que l'Application racine `app-of-apps`.
    - L'âge des pods est inchangé : `kubectl get pods -n <app_namespace>`.
@@ -662,11 +747,12 @@ Quelques commandes utiles :
 | Commande                      | Description                                                  |
 |-------------------------------|--------------------------------------------------------------|
 | `make setup-dev-env`          | Configure l'environnement de développement                   |
+| `make create-repo-credentials`| Crée `.argocd-repo-credentials.yaml` depuis son modèle, s'il n'existe pas |
 | `make run-pre-commit`         | Exécute pre-commit sur tous les fichiers                     |
 | `make test`                   | Lance les tests pytest                                       |
 | `make clean`                  | Supprime les fichiers temporaires                            |
 | `make install-la-suite-donnee`| Lance l'installation orchestrée de la suite                  |
-| `make deploy-argocd` / `deploy-argocd-cli` / `deploy-argocd-add-repo` | Déploie ArgoCD / sa CLI / ajoute des dépôts dans ArgoCD (via Ansible) |
+| `make deploy-argocd` / `deploy-argocd-cli` | Déploie ArgoCD / sa CLI (via Ansible) |
 | `make init-databases`         | Initialise les bases de données (via Ansible)                |
 | `make build-trino`            | Build l'image Docker Trino personnalisée |
 | `make build-superset`         | Build l'image Docker Superset personnalisée                  |

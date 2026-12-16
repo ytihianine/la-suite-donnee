@@ -14,6 +14,14 @@ argocd_namespace: user-ytihianine
 # Mettez la révision entre guillemets si elle ressemble à un nombre ("1.10").
 argocd_repo_url: https://github.com/ytihianine/la-suite-donnee.git
 argocd_target_revision: feat/use-app-of-apps
+# Visibilité du dépôt argocd_repo_url : false (public, par défaut) ou true
+# (privé). Pour un dépôt privé, l'URL doit commencer par https:// et
+# l'installateur lit les identifiants d'ArgoCD dans le fichier
+# .argocd-repo-credentials.yaml, à la racine du projet et ignoré par Git,
+# créé par `make setup-dev-env` depuis .argocd-repo-credentials.example.yaml :
+#   username: mon-utilisateur
+#   token: <jeton d'accès en lecture seule au dépôt>
+argocd_repo_private: false
 
 # Keep steps ordered according to their dependencies.
 install_steps:
@@ -28,10 +36,6 @@ install_steps:
     description: "Installer ArgoCD CLI et s'y connecter"
     enable: true
     playbook: ansible/playbooks/argocd-cli.yaml
-  - name: argocd-add-repo
-    description: "Ajouter des dépôts GIT dans ArgoCD"
-    enable: false
-    playbook: ansible/playbooks/argocd-add-repo.yaml
   # ===========================
   # App of Apps (mode argocd uniquement)
   # ===========================

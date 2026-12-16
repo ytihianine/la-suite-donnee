@@ -8,7 +8,50 @@
     # The wait lasts at most wait_timeout seconds, with a check every wait_delay
     wait_delay: 10
     wait_timeout: "{{ install_step.wait_timeout | default(600) }}"
+    # Repository credentials Argo CD reads a private argocd_repo_url with
+    repo_private: "{{ argocd_repo_private | default(false) | bool }}"
+    repo_secret_name: "{{ install_step.release_name }}-repo"
   tasks:
+    # The token never leaves these two tasks: no_log keeps it out of the output
+    - name: Load the private repository credentials
+      when: repo_private | bool
+      ansible.builtin.include_vars:
+        file: "{{ argocd_repo_credentials_file }}"
+        name: argocd_repo_credentials
+      no_log: true
+
+    - name: Register the private repository credentials in Argo CD
+      when: repo_private | bool
+      # Default patch mode: apply would copy the token into an annotation
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ repo_secret_name }}"
+            namespace: "{{ argocd_namespace }}"
+            labels:
+              argocd.argoproj.io/secret-type: repository
+              app.kubernetes.io/managed-by: la-suite-donnee-installer
+          type: Opaque
+          stringData:
+            type: git
+            url: "{{ argocd_repo_url | string }}"
+            username: "{{ argocd_repo_credentials.username | string }}"
+            password: "{{ argocd_repo_credentials.token | string }}"
+      no_log: true
+
+    # Only the Secret registered above: other repositories are left alone
+    - name: Remove the repository credentials of a public repository
+      when: not (repo_private | bool)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Secret
+        name: "{{ repo_secret_name }}"
+        namespace: "{{ argocd_namespace }}"
+
     - name: Create or update the root Application
       kubernetes.core.k8s:
         state: present
@@ -65,9 +108,21 @@
           delay: "{{ wait_delay }}"
       rescue:
         - name: Report the App of Apps as not ready
+          vars:
+            # Errors Argo CD reports on the root Application, such as a
+            # repository it cannot read. They never hold the token.
+            argocd_errors: >-
+              {{ application.resources[0].status.conditions | default([])
+                 | map(attribute='message') | list
+                 if application.resources | default([]) | length > 0 else [] }}
           ansible.builtin.fail:
             msg: >-
               The App of Apps {{ install_step.release_name }} is not Synced
-              and Healthy after {{ wait_timeout }} s. Check the state of the
-              Applications with:
+              and Healthy after {{ wait_timeout }} s.
+              {%- if argocd_errors | length > 0 %} Argo CD reports: {{
+              argocd_errors | join(' / ') }}.{% endif %}
+              {%- if repo_private | bool %} If Argo CD cannot read the private
+              repository, check the username and token in {{
+              argocd_repo_credentials_file }}.{% endif %}
+              Check the state of the Applications with:
               kubectl get applications -n {{ argocd_namespace }}

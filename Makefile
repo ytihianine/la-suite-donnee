@@ -16,7 +16,11 @@ RED := \033[0;31m
 GREEN := \033[0;32m
 YELLOW := \033[0;33m
 
-.PHONY: create-py-env clean install-py-packages install-pre-commit test build-trino
+# Identifiants du dépôt privé lu par ArgoCD (ignorés par Git) et leur modèle
+REPO_CREDENTIALS := .argocd-repo-credentials.yaml
+REPO_CREDENTIALS_TEMPLATE := .argocd-repo-credentials.example.yaml
+
+.PHONY: create-py-env clean install-py-packages install-pre-commit create-repo-credentials setup-dev-env test build-trino
 
 create-py-env: ## Créer un nouvel environnement python
 	@echo "Création d'un environnement"
@@ -39,7 +43,15 @@ install-py-packages: ## Installer les packages python
 install-pre-commit: ## Installer pre-commit
 	$(VENV_BIN)/pre-commit install
 
-setup-dev-env: create-py-env install-py-packages install-pre-commit ## Configurer l'environnement de développement
+create-repo-credentials: ## Créer le fichier d'identifiants du dépôt ArgoCD à partir de son modèle, s'il n'existe pas
+	@if [ -f $(REPO_CREDENTIALS) ]; then \
+		echo "$(YELLOW)$(REPO_CREDENTIALS) existe déjà : il n'a pas été modifié$(Color_Off)"; \
+	else \
+		cp $(REPO_CREDENTIALS_TEMPLATE) $(REPO_CREDENTIALS) && chmod 600 $(REPO_CREDENTIALS) && \
+		echo "$(GREEN)$(REPO_CREDENTIALS) a été créé à partir de $(REPO_CREDENTIALS_TEMPLATE)$(Color_Off)"; \
+	fi
+
+setup-dev-env: create-py-env install-py-packages install-pre-commit create-repo-credentials ## Configurer l'environnement de développement
 
 test: ## Lancer les tests pytest
 	$(VENV_BIN)/python -m pytest tests/
@@ -88,11 +100,6 @@ deploy-argocd-cli: ## Déployer ArgoCD CLI sur le cluster Kubernetes
 	@echo "Déploiement d'ArgoCD CLI sur le cluster Kubernetes"
 	$(VENV_BIN)/ansible-playbook -i localhost ansible/playbooks/argocd-cli.yaml
 	@echo "$(GREEN)ArgoCD CLI a été déployé avec succès$(Color_Off)"
-
-deploy-argocd-add-repo: ## Ajouter des repo dans ArgoCD
-	@echo "Ajout des dépôts dans ArgoCD"
-	$(VENV_BIN)/ansible-playbook -i localhost ansible/playbooks/argocd-add-repo.yaml
-	@echo "$(GREEN)Les dépôts ont bien été ajoutés dans ArgoCD.$(Color_Off)"
 
 init-databases: ## Initialiser la base de données de configuration
 	@echo "Initialisation de la base de données de configuration"

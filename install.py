@@ -23,6 +23,8 @@ CURR_DIR = Path(__file__).resolve().parent
 OPTIONS_PATH = CURR_DIR / "ansible" / "vars" / "install.yaml"
 VENV_BIN = CURR_DIR / "env" / ("Scripts" if os.name == "nt" else "bin")
 BECOME_PASSWORD_FILE = CURR_DIR / ".become-password"
+# Username and token ArgoCD reads a private repository with, ignored by Git
+REPO_CREDENTIALS_FILE = CURR_DIR / ".argocd-repo-credentials.yaml"
 
 # A step's type is the single one of these keys it declares
 STEP_TYPES = ("playbook", "chart", "app_of_apps")
@@ -46,6 +48,10 @@ class Options:
 class InstallOptions:
     steps: list[Options]
     deployment_method: str
+    # Repository ArgoCD reads the App of Apps from, shown in the recap
+    repo_url: str = ""
+    target_revision: str = ""
+    repo_private: bool = False
 
 
 def parse_step(step: dict) -> Options:
@@ -69,6 +75,55 @@ def parse_step(step: dict) -> Options:
     )
 
 
+def parse_repo_private(value: object) -> bool:
+    """Return whether the repository ArgoCD reads is private, absent meaning public.
+
+    Raises:
+        ValueError: if the value is set but is not a YAML boolean.
+    """
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"argocd_repo_private must be true or false, found: {value!r}")
+    return value
+
+
+def check_repo_credentials(repo_url: str, credentials_path: Path) -> None:
+    """Check that ArgoCD can be given credentials to read a private repository.
+
+    Messages name the URL, the file or the field at fault, never the token.
+
+    Raises:
+        ValueError: if the URL is not an https:// one, or if the credentials
+            file is missing, is not a YAML mapping, or lacks a username or a
+            token.
+    """
+    if not repo_url.lower().startswith("https://"):
+        raise ValueError(
+            "a private repository is only supported over HTTPS: argocd_repo_url "
+            f"must be an https:// URL, found: {repo_url}"
+        )
+    if not credentials_path.is_file():
+        raise ValueError(
+            f"{credentials_path} is required to read a private repository: "
+            "create it with the username and token ArgoCD reads it with"
+        )
+    try:
+        credentials = yaml.safe_load(credentials_path.read_text())
+    except yaml.YAMLError as error:
+        # PyYAML quotes the faulty line, which may hold the token
+        mark = getattr(error, "problem_mark", None)
+        where = f" (line {mark.line + 1})" if mark is not None else ""
+        raise ValueError(f"{credentials_path} is not valid YAML{where}") from None
+    if not isinstance(credentials, dict):
+        raise ValueError(
+            f"{credentials_path} must be a mapping with username and token keys"
+        )
+    for field in ("username", "token"):
+        if not str(credentials.get(field) or "").strip():
+            raise ValueError(f"{field} is required in {credentials_path}")
+
+
 def load_from_yaml(options_path: Path) -> InstallOptions:
     with options_path.open("r") as f:
         _options = yaml.safe_load(stream=f)
@@ -78,6 +133,7 @@ def load_from_yaml(options_path: Path) -> InstallOptions:
         raise ValueError(f"Unsupported deployment method: {deployment_method}")
 
     steps = [parse_step(step) for step in _options["install_steps"]]
+    repo_private = parse_repo_private(_options.get("argocd_repo_private"))
 
     bootstraps_app_of_apps = deployment_method == "argocd" and any(
         step.enable and step.step_type == "app_of_apps" for step in steps
@@ -90,8 +146,18 @@ def load_from_yaml(options_path: Path) -> InstallOptions:
                     f"{field} is required to bootstrap the App of Apps: "
                     f"set it in {options_path}"
                 )
+        if repo_private:
+            check_repo_credentials(
+                str(_options["argocd_repo_url"]).strip(), REPO_CREDENTIALS_FILE
+            )
 
-    return InstallOptions(steps=steps, deployment_method=deployment_method)
+    return InstallOptions(
+        steps=steps,
+        deployment_method=deployment_method,
+        repo_url=str(_options.get("argocd_repo_url") or ""),
+        target_revision=str(_options.get("argocd_target_revision") or ""),
+        repo_private=repo_private,
+    )
 
 
 def get_skip_reason(step: Options, deployment_method: str) -> str | None:
@@ -114,6 +180,15 @@ def describe_step(step: Options, deployment_method: str) -> str:
     if step.enable:
         return f"enabled {Green}✔{Color_Off}"
     return f"disabled {Red}✖{Color_Off}"
+
+
+def describe_repository(options: InstallOptions) -> str:
+    """Return the recap line of the repository ArgoCD reads, without credentials."""
+    visibility = "private" if options.repo_private else "public"
+    return (
+        f"ArgoCD repository: {options.repo_url} "
+        f"@ {options.target_revision} ({visibility})"
+    )
 
 
 def get_catalogue_apps(app_of_apps: str) -> list[str]:
@@ -194,6 +269,8 @@ def main() -> None:
         ):
             app_of_apps = step.data["app_of_apps"]
             print()
+            print(describe_repository(user_options))
+            print()
             print(
                 "Applications deployed by the App of Apps "
                 f"({app_of_apps}/values-prod.yaml):"
@@ -242,7 +319,13 @@ def main() -> None:
                 "--extra-vars",
                 f"@{OPTIONS_PATH}",
                 "--extra-vars",
-                json.dumps({"install_step": step.data}),
+                json.dumps(
+                    {
+                        "install_step": step.data,
+                        # Only the path: the playbook reads the token itself
+                        "argocd_repo_credentials_file": str(REPO_CREDENTIALS_FILE),
+                    }
+                ),
             ]
         )
 
