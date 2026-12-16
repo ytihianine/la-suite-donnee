@@ -20,10 +20,11 @@
 
 ## Architecture
 
-- **charts/** — per-app subdirectories, each with `Chart.yaml`, `values-prod.yaml`, `manifest.yaml`, optional `templates/`. These are the ArgoCD Application manifests (bitnami/postgres, apache/superset, apache/airflow, renovatebot, polaris, trino).
+- **charts/** — one standalone umbrella chart per app (postgres CNPG and legacy, superset, airflow, renovatebot, polaris, trino), each with `Chart.yaml`, `values-prod.yaml` and optional `templates/`. Each is deployable with Helm alone and holds no ArgoCD definition.
+- **charts/app-of-apps/** — the ArgoCD App of Apps, the only source of ArgoCD Applications: one Application per entry enabled in its catalogue (`values-prod.yaml`), ordered by sync waves, without cascade-deletion finalizer. Repo URL, default revision and app namespace are Helm parameters set by the installer. Catalogue keys, paths, names and injected files must match the chart steps of `ansible/vars/install.yaml` (enforced by `tests/test_app_of_apps.py`). Its templates use Go expressions, so they are excluded from `check-yaml` and yamllint; `helm lint` covers them.
 - **images/** — Dockerfiles for custom Superset, Airflow, Trino, and Polaris images.
-- **ansible/playbooks/** — localhost playbooks for ArgoCD install, ARGOCD CLI, ArgoCD repo add, and DB init.
-- **install.py** — interactive orchestrator reads `install_options.yaml` to decide which apps to deploy and in which order.
+- **ansible/playbooks/** — localhost playbooks for ArgoCD install, ARGOCD CLI, ArgoCD repo add, and DB init, plus `deploy-helm.yaml` (installs a chart in helm mode) and `deploy-argocd.yaml` (creates the App of Apps root Application in argocd mode).
+- **install.py** — interactive orchestrator that reads `ansible/vars/install.yaml` (deployment method, namespaces, ArgoCD repo and revision, ordered steps). Each step has exactly one type: `playbook` (both modes), `chart` (helm mode only) or `app_of_apps` (argocd mode only).
 
 ## Git / Release
 

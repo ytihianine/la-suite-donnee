@@ -1,0 +1,5 @@
+apiVersion: v2
+name: app-of-apps
+description: Application racine ArgoCD, une Application par chart activé
+type: application
+version: 0.1.0

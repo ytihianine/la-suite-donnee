@@ -16,6 +16,14 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
       - [Configuration de l'environnement](#configuration-de-lenvironnement)
       - [Configuration des applications](#configuration-des-applications)
     - [Exécution de l'installation](#exécution-de-linstallation)
+  - [App of Apps](#app-of-apps)
+    - [Format du catalogue](#format-du-catalogue)
+    - [Activer une application](#activer-une-application)
+    - [Ordre de déploiement](#ordre-de-déploiement)
+    - [Tester une branche pour une seule application](#tester-une-branche-pour-une-seule-application)
+    - [Désactiver une application](#désactiver-une-application)
+  - [Tester un chart sans ArgoCD](#tester-un-chart-sans-argocd)
+  - [Migrer un déploiement existant](#migrer-un-déploiement-existant)
   - [Commandes disponibles](#commandes-disponibles)
   - [Guides complémentaires](#guides-complémentaires)
 
@@ -42,7 +50,9 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
 │    ├── playbooks/
 │    ├── roles/
 │    └── vars/install.yaml
-├── charts/         # Helm charts & Manifestes d'application ArgoCD
+├── charts/         # Charts Helm
+│    ├── app-of-apps/   # App of Apps ArgoCD et catalogue des applications
+│    └── <application>/ # Charts parapluie applicatifs (superset, airflow, postgres...)
 ├── images/         # Dockerfile & build des images personnalisées
 ├── scripts/        # Scripts utilitaires
 ├── docs/           # Documentation complementaire
@@ -119,12 +129,17 @@ Les playbooks Ansible sont situés dans le dossier `ansible/`.
 Les fichiers `ansible/**/vars/main.yaml` sont à adapter. Ils permettent de configurer les différentes applications (ArgoCD, initialisation de la base de données et de gérer d'autres composants nécessaires à la suite de données).  
 Le fichier [install.yaml](ansible/vars/install.yaml) contient les étapes d'exécutions.
 
-3. Configurer les manifests ArgoCD
+3. Choisir la méthode de déploiement et les applications
 
-Les manifests ArgoCD sont situés dans le dossier `argocd/`.
-Il s'agit des fichiers de configuration des applications ArgoCD qui seront déployées dans le namespace.
+Dans [install.yaml](ansible/vars/install.yaml), choisissez `deployment_method` :
+- `argocd` : l'installateur amorce l'App of Apps, puis ArgoCD déploie depuis Git les applications activées dans le catalogue [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Renseignez `argocd_repo_url` et `argocd_target_revision` avec votre dépôt et sa révision.
+- `helm` : l'installateur installe avec Helm chaque chart dont l'étape est activée dans `install.yaml`.
+
+Chaque application se configure dans son chart, sous `charts/` (values et secrets).
 
 4. Lancer l'installation
+
+En mode `argocd`, poussez d'abord votre configuration sur votre dépôt (`git push`), puis :
 
 ```bash
 make install-la-suite-donnee
@@ -152,31 +167,58 @@ L'option `become_exe` est à ajuster selon votre environnement Unix (exemple ci-
 
 #### Configuration des applications
 
-Les manifests des applications se situent dans `charts/`.
+Chaque application est un chart parapluie sous `charts/`, configuré par son fichier `values-prod.yaml`.
 
-**Choisir les applications à installer**
+**Choisir la méthode de déploiement**
 
-Les étapes sont définies dans le fichier de variables Ansible [install.yaml](ansible/vars/install.yaml). Renseignez `enable: true` pour activer une étape et conservez l'ordre des dépendances.
+Le fichier de variables Ansible [install.yaml](ansible/vars/install.yaml) définit la méthode de déploiement, les namespaces et les étapes d'installation :
 
-Choisissez `deployment_method: argocd` pour appliquer les manifests Application, ou `deployment_method: helm` pour installer directement les charts locaux avec leurs fichiers `values-prod.yaml`. Configurez `app_namespace` pour Helm et les manifests Kubernetes, et `argocd_namespace` pour les Applications ArgoCD. Ces namespaces doivent déjà exister. Pour ArgoCD, configurez aussi le namespace de destination, le dépôt et la révision dans chaque manifest Application.
+| Champ | Description |
+|---|---|
+| `deployment_method` | `argocd` : l'installateur amorce l'App of Apps, qui déploie ensuite les applications depuis Git. `helm` : l'installateur installe chaque chart activé avec Helm |
+| `app_namespace` | Namespace des applications |
+| `argocd_namespace` | Namespace d'ArgoCD, où vivent les Applications ArgoCD |
+| `argocd_repo_url` | Mode `argocd` : dépôt Git lu par ArgoCD, c'est-à-dire votre dépôt |
+| `argocd_target_revision` | Mode `argocd` : révision suivie par défaut (branche, tag ou commit) |
 
-Les étapes avec `wait: true` attendent que le chart soit prêt en mode Helm ou que l'Application soit `Healthy` et `Synced` en mode ArgoCD avant de continuer. Les étapes spéciales utilisent directement le playbook indiqué par `playbook`. Par exemple :
+Ces namespaces doivent déjà exister. En mode `argocd`, lorsque l'étape `app-of-apps` est activée, l'installateur refuse de démarrer si `argocd_repo_url` ou `argocd_target_revision` est vide.
+
+**Choisir les étapes à exécuter**
+
+Les étapes d'`install_steps` s'exécutent dans l'ordre du fichier : conservez l'ordre des dépendances. Renseignez `enable: true` pour activer une étape. Chaque étape a un seul type, donné par sa clé :
+
+| Type | Clé | Rôle | Mode `helm` | Mode `argocd` |
+|---|---|---|---|---|
+| Playbook | `playbook` | Lance un playbook dédié (ArgoCD, CLI, dépôts, initialisation des bases...) | exécutée | exécutée |
+| Chart | `chart` | Installe un chart applicatif | installée avec Helm (`deploy-helm.yaml`) | ignorée : gérée par l'App of Apps |
+| App of Apps | `app_of_apps` | Amorce l'App of Apps | ignorée : mode `argocd` uniquement | exécutée (`deploy-argocd.yaml`) |
+
+L'installateur refuse de démarrer si une étape n'a aucun type ou en a plusieurs. Avant de demander confirmation, il affiche l'état de chaque étape : activée, désactivée, ou non applicable dans ce mode. En mode `argocd`, il liste aussi les applications activées dans le catalogue de l'App of Apps : c'est ce catalogue, et non l'option `enable` des étapes de chart, qui décide des applications déployées (voir [App of Apps](#app-of-apps)).
+
+Une étape de chart déclare le chart, le nom de la release Helm et, si besoin, des fichiers injectés dans une value Helm (`file_values`, chemins relatifs à la racine du dépôt). Avec `wait: true`, l'installateur attend que le chart soit prêt avant de continuer :
 
 ```yaml
-deployment_method: argocd
-app_namespace: ytihianine
-argocd_namespace: ytihianine
-install_steps:
   - name: db-config
-    description: "Déployer la base de données (app config) Postgres"
-    enable: false
+    description: "Déployer le cluster CNPG (app config)"
+    enable: true
     chart: charts/postgres/config
-    manifest: charts/postgres/config/manifest.yaml
     release_name: db-config-prod
     wait: true
 ```
 
-Pour un opérateur ou une autre ressource sans chart Helm, ajoutez une étape à l'endroit approprié dans `install_steps` :
+L'étape `app-of-apps` déclare le chart de l'App of Apps et le nom de l'Application racine. Avec `wait: true`, l'installateur attend que l'App of Apps soit `Synced` et `Healthy`, c'est-à-dire que toutes les applications du catalogue le soient, dans la limite de `wait_timeout` secondes (600 par défaut). Passé ce délai, il s'arrête avec un code de sortie non nul :
+
+```yaml
+  - name: app-of-apps
+    description: "Amorcer l'App of Apps (applications de son catalogue)"
+    enable: true
+    app_of_apps: charts/app-of-apps
+    release_name: app-of-apps
+    wait: true
+    wait_timeout: 1800 # secondes
+```
+
+Pour un opérateur ou une autre ressource sans chart Helm, ajoutez une étape de type playbook à l'endroit approprié dans `install_steps` :
 
 ```yaml
   - name: mon-operateur
@@ -193,15 +235,22 @@ Le manifest peut contenir plusieurs documents Kubernetes. Les ressources cluster
 L'installation d'ArgoCD est réalisée via un playbook Ansible qui déploie le chart Helm `argo-cd`.  
 Pour l'installer, renseignez `enable: true` pour l'étape `argocd` dans votre fichier [install.yaml](ansible/vars/install.yaml).
 
-1. Configurer les variables
+1. Choisir le namespace
 
-Mettre à jour les valeurs de [main.yaml](ansible/roles/apps/argocd/vars/main.yaml).  
-A minima, il est nécessaire de renseigner le `namespace` cible.
+Lancée par l'installateur, l'étape `argocd` déploie ArgoCD dans le namespace `argocd_namespace` de [install.yaml](ansible/vars/install.yaml). Lancée seule avec `make deploy-argocd`, sans `install.yaml`, elle utilise le `namespace` défini dans [main.yaml](ansible/roles/apps/argocd/vars/main.yaml). Gardez les deux valeurs identiques.
 
 2. Configurer les values
 
 Mettre à jour le template [values.yaml.jinja](ansible/roles/apps/argocd/templates/values.yaml.jinja).  
 Toutes les options de configuration du chart Helm sont disponibles ici [https://github.com/argoproj/argo-helm/blob/main/charts/argo-cd/values.yaml](https://github.com/argoproj/argo-helm/blob/main/charts/argo-cd/values.yaml).
+
+Le template configure ArgoCD pour qu'il évalue la santé d'une Application à partir de son propre statut de santé (clé `resource.customizations.health.argoproj.io_Application` sous `configs.cm`). Une Application parente reflète ainsi la santé des Applications qu'elle gère. Ne retirez pas ce réglage : sans lui, ArgoCD n'évalue pas la santé des Applications, l'App of Apps lance chaque vague sans attendre que la précédente soit `Healthy`, et l'attente de l'installateur se termine trop tôt.
+
+3. Mettre à jour une installation existante
+
+Si ArgoCD a été installé avant l'App of Apps, relancez l'étape `argocd` seule (seule étape activée dans [install.yaml](ansible/vars/install.yaml)) avant d'amorcer l'App of Apps. La release Helm existante est mise à jour pour ajouter l'évaluation de la santé des Applications, sans réinstaller ArgoCD ni supprimer les Applications existantes.
+
+> ⚠️ Vérifiez d'abord que `argocd_namespace` désigne bien le namespace où tourne ArgoCD : `helm list -n <argocd_namespace>` doit lister la release `argocd`. Sinon, l'étape installe un second ArgoCD dans ce namespace.
 
 **ArgoCD CLI**
 
@@ -256,10 +305,9 @@ renovate:
 Toutes les options de configuration du chart Helm sont disponibles ici [https://github.com/renovatebot/helm-charts/blob/main/charts/renovate/values.yaml](https://github.com/renovatebot/helm-charts/blob/main/charts/renovate/values.yaml).  
 Pour la configuration de renovate, toutes les options sont disponibles ici [https://docs.renovatebot.com/configuration-options/](https://docs.renovatebot.com/configuration-options/).
 
-3. Configurer le manifest
+3. Activer l'application en mode ArgoCD
 
-Mettre à jour les valeurs du [manifest.yaml](charts/renovatebot/manifest.yaml).  
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, l'étape `renovatebot` d'[install.yaml](ansible/vars/install.yaml) est ignorée : activez l'entrée `renovatebot` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 **Bases de données**
 
@@ -281,12 +329,9 @@ Cluster de données: Mettre à jour les valeurs de [values-prod.yaml](charts/pos
 
 Les valeurs définissent le nom, les ressources, le stockage et la version de PostgreSQL de chaque cluster. Le service d'écriture CNPG est exposé sous le nom `<nom-du-cluster>-rw`.
 
-3. Configurer le manifest
+3. Activer l'application en mode ArgoCD
 
-Cluster de configuration: mettre à jour les valeurs du [manifest.yaml](charts/postgres/config/manifest.yaml).  
-Cluster de données: mettre à jour les valeurs du [manifest.yaml](charts/postgres/data/manifest.yaml).
-
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, les étapes `db-config` et `db-data` d'[install.yaml](ansible/vars/install.yaml) sont ignorées : activez les entrées `db-config` et `db-data` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 > ⚠️ Les charts CNPG créent de nouveaux clusters et ne réutilisent pas les PVC Bitnami. Sauvegardez puis restaurez les données vers CNPG avant de basculer les applications; conservez les anciens charts sous [charts/postgres/legacy](charts/postgres/legacy) jusqu'à validation de la migration.
 
@@ -364,10 +409,9 @@ Toutes les options de configuration du Helm chart sont disponibles ici [https://
 
 Mettre à jour le fichier [superset_config_override.py](charts/superset/superset_config_override.py).
 
-4. Configurer le manifest
+4. Activer l'application en mode ArgoCD
 
-Mettre à jour les valeurs du [manifest.yaml](charts/superset/manifest.yaml).  
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, l'étape `superset` d'[install.yaml](ansible/vars/install.yaml) est ignorée : activez l'entrée `superset` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 **Apache Airflow**
 
@@ -404,10 +448,9 @@ airflow:
 
 Toutes les options de configuration du Helm chart sont disponibles ici [https://github.com/apache/airflow/blob/main/chart/values.yaml](https://github.com/apache/airflow/blob/main/chart/values.yaml)
 
-3. Configurer le manifest
+3. Activer l'application en mode ArgoCD
 
-Mettre à jour les valeurs du [manifest.yaml](charts/airflow/manifest.yaml).  
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, l'étape `airflow` d'[install.yaml](ansible/vars/install.yaml) est ignorée : activez l'entrée `airflow` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 **Apache Polaris**
 
@@ -423,10 +466,9 @@ Ce secret contient les identifiants de la base de données (`DB_USER`, `DB_PASSW
 Mettre à jour les valeurs de [values-prod.yaml](charts/polaris/values-prod.yaml).  
 A minima, il est nécessaire de modifier l'ingress et la persistance (`persistence.relationalJdbc` doit pointer vers le secret configuré à l'étape précédente).
 
-3. Configurer le manifest
+3. Activer l'application en mode ArgoCD
 
-Mettre à jour les valeurs du [manifest.yaml](charts/polaris/manifest.yaml).  
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, l'étape `polaris` d'[install.yaml](ansible/vars/install.yaml) est ignorée : activez l'entrée `polaris` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 **Trino**
 
@@ -437,14 +479,13 @@ Si vous souhaitez installer Trino, renseignez `enable: true` pour l'étape `trin
 Mettre à jour les valeurs de [values-prod.yaml](charts/trino/values-prod.yaml).  
 A minima, il est nécessaire de modifier l'ingress et les `catalogs` (par exemple le catalogue Iceberg REST pointant vers Polaris).
 
-2. Configurer le manifest
+2. Activer l'application en mode ArgoCD
 
-Mettre à jour les valeurs du [manifest.yaml](charts/trino/manifest.yaml).  
-Notamment les valeurs du `namespace`, `repoURL` et `targetRevision`.
+En mode `argocd`, l'étape `trino` d'[install.yaml](ansible/vars/install.yaml) est ignorée : activez l'entrée `trino` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
 ### Exécution de l'installation
 
-En mode ArgoCD, une fois la configuration terminée, poussez votre code via `git push`. Dans chaque manifeste, les paramètres `repoURL` et `targetRevision` doivent correspondre au dépôt qui contient votre code.
+En mode `argocd`, une fois la configuration terminée, poussez votre code via `git push` sur la révision `argocd_target_revision` du dépôt `argocd_repo_url` : ArgoCD lit les charts et le catalogue dans ce dépôt, et non dans votre copie locale.
 
 Exécutez la commande suivante pour lancer l'installation :
 
@@ -453,7 +494,166 @@ Exécutez la commande suivante pour lancer l'installation :
 make install-la-suite-donnee
 ```
 
-Le script [install.py](install.py) affiche les étapes de [install.yaml](ansible/vars/install.yaml) et demande confirmation avant de lancer les playbooks activés, dans l'ordre défini. Il lance une seule commande Ansible et demande une seule fois le mot de passe de privilèges, même lorsque plusieurs étapes sont activées. Aucune commande Ansible n'est lancée si toutes les étapes sont désactivées.
+Le script [install.py](install.py) affiche le récapitulatif des étapes de [install.yaml](ansible/vars/install.yaml) et demande confirmation. Il lance ensuite, dans l'ordre défini, une commande `ansible-playbook` par étape activée et applicable au mode choisi, et s'arrête à la première étape en échec. Aucune commande Ansible n'est lancée si aucune étape n'est à exécuter.
+
+Pour les étapes qui demandent des privilèges (par exemple `argocd-cli`), écrivez le mot de passe sudo dans un fichier `.become-password` à la racine du projet, ignoré par Git : l'installateur le transmet à chaque commande (`--become-password-file`).
+
+En mode `argocd`, l'installateur ne sert qu'à amorcer : il installe ArgoCD et ses outils si les étapes correspondantes sont activées, puis crée l'Application racine `app-of-apps`. Ensuite, tout passe par Git : pour activer ou désactiver une application, ou changer sa révision, modifiez le catalogue et poussez la modification (voir [App of Apps](#app-of-apps)). Relancez l'installateur seulement pour changer le dépôt, la révision par défaut ou les namespaces d'`install.yaml` : l'Application racine existante est alors mise à jour.
+
+## App of Apps
+
+En mode ArgoCD, les applications de la Suite Donnée sont décrites par le chart [charts/app-of-apps](charts/app-of-apps). Ce chart est déployé comme une Application racine, `app-of-apps`, qui génère une Application ArgoCD pour chaque application activée dans son catalogue, [values-prod.yaml](charts/app-of-apps/values-prod.yaml).
+
+Les charts applicatifs (`charts/superset`, `charts/airflow`, etc.) restent des charts parapluie indépendants : l'App of Apps les référence par leur chemin dans le dépôt, sans les intégrer.
+
+Une fois l'App of Apps installée, tout passe par Git : une modification du catalogue poussée sur la révision suivie est appliquée par ArgoCD, sans relancer l'installateur. Une modification faite à la main sur une Application générée est annulée par ArgoCD, au profit de la définition du catalogue.
+
+Le dépôt, la révision par défaut et le namespace des applications ne figurent pas dans le catalogue. L'installateur les transmet à l'Application racine à partir des champs `argocd_repo_url`, `argocd_target_revision` et `app_namespace` de [install.yaml](ansible/vars/install.yaml).
+
+### Format du catalogue
+
+Le catalogue est une map dont les clés sont les noms des étapes d'[install.yaml](ansible/vars/install.yaml). Exemple d'entrée :
+
+```yaml
+apps:
+  superset:
+    enabled: true
+    path: charts/superset
+    syncWave: 1
+    fileParameters:
+      - name: superset.configOverrides.config_override
+        path: superset_config_override.py
+```
+
+| Clé | Description | Valeur par défaut |
+|---|---|---|
+| `enabled` | Génère l'Application de l'entrée lorsqu'elle vaut `true` | aucune : l'Application n'est pas générée |
+| `path` | Chemin du chart applicatif dans le dépôt | aucune |
+| `syncWave` | Vague de synchronisation (voir [Ordre de déploiement](#ordre-de-déploiement)) | `0` |
+| `name` | Nom de l'Application, qui est aussi le nom de la release Helm. Il doit être égal au `release_name` de l'étape d'`install.yaml` | la clé de l'entrée |
+| `targetRevision` | Révision Git lue par cette Application uniquement | la révision globale |
+| `valueFiles` | Fichiers de values, relatifs au chart applicatif | `[values-prod.yaml]` |
+| `fileParameters` | Fichiers injectés dans une value Helm : `name` (la value) et `path` (relatif au chart applicatif) | aucun |
+
+Les entrées CNPG (`db-config`, `db-data`) et legacy (`legacy-db-config`, `legacy-db-data`) d'une même base portent le même nom d'Application. N'activez qu'une variante de chaque base : si deux entrées activées portent le même nom, le rendu de l'App of Apps échoue et ArgoCD n'applique aucune modification.
+
+### Activer une application
+
+1. Dans [values-prod.yaml](charts/app-of-apps/values-prod.yaml), passez `enabled` à `true` sur l'entrée de l'application.
+2. Poussez la modification sur la révision suivie par l'App of Apps (`argocd_target_revision`).
+
+ArgoCD crée l'Application dès qu'il détecte le commit, en quelques minutes au plus. L'installateur n'a pas besoin d'être relancé.
+
+### Ordre de déploiement
+
+Chaque Application générée porte l'annotation `argocd.argoproj.io/sync-wave`, tirée de `syncWave`. Lors d'une synchronisation de l'App of Apps, une vague ne démarre que lorsque toutes les Applications des vagues précédentes sont `Healthy`. Cela suppose qu'ArgoCD évalue la santé des Applications (voir le paragraphe ArgoCD de [Configuration des applications](#configuration-des-applications)).
+
+Vagues du catalogue livré :
+
+| Vague | Entrées |
+|---|---|
+| -1 | `cnpg-operator` |
+| 0 | `renovatebot`, `db-config`, `db-data`, `legacy-db-config`, `legacy-db-data` |
+| 1 | `superset`, `airflow`, `polaris` |
+| 2 | `trino`, qui lit le catalogue Iceberg de Polaris |
+
+Les Applications générées se synchronisent automatiquement : elles suppriment les ressources retirées du chart (`prune`) et corrigent les écarts (`selfHeal`). Une synchronisation en échec, par exemple parce qu'une base n'accepte pas encore de connexions, est retentée jusqu'à 5 fois, après 10 s puis un délai doublé à chaque tentative, de 3 min au plus. Ces réglages sont dans `syncPolicy` de [values.yaml](charts/app-of-apps/values.yaml).
+
+### Tester une branche pour une seule application
+
+Définissez `targetRevision` sur l'entrée de l'application :
+
+```yaml
+apps:
+  superset:
+    enabled: true
+    path: charts/superset
+    syncWave: 1
+    targetRevision: feat-x
+```
+
+Poussez cette modification sur la révision suivie par l'App of Apps, et non sur `feat-x` : c'est le catalogue de la révision suivie qui fait foi. Seule l'Application `superset` lit alors `feat-x` ; les autres continuent de lire la révision globale. Retirez la clé pour revenir à la révision globale.
+
+Ne modifiez pas la révision directement dans l'Application : ArgoCD annule la modification.
+
+### Désactiver une application
+
+Passer `enabled` à `false`, ou retirer l'entrée, puis pousser la modification supprime l'Application, mais pas les ressources qu'elle a déployées. Ni l'App of Apps ni les Applications générées ne portent de finalizer de suppression en cascade : une erreur dans le catalogue ne peut donc pas supprimer de données. Les ressources restent en place, sans être synchronisées. Réactiver l'entrée les reprend.
+
+De même, supprimer l'Application racine (`kubectl delete application app-of-apps -n <argocd_namespace>`) laisse en place les Applications générées et leurs ressources.
+
+**Supprimer volontairement les ressources d'une application**
+
+> ⚠️ Cette procédure supprime les ressources de l'application, données comprises (bases de données, PVC, Secrets). Sauvegardez-les avant de commencer.
+
+1. Si l'application est déjà désactivée, réactivez-la, poussez la modification, puis attendez que son Application soit `Synced`.
+2. Ajoutez le finalizer de suppression en cascade à son Application :
+
+```bash
+kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type merge \
+  -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}'
+```
+
+3. Désactivez l'entrée dans le catalogue et poussez la modification. L'App of Apps supprime l'Application, et le finalizer supprime ses ressources.
+4. Vérifiez qu'il ne reste rien. Kubernetes conserve notamment les PVC créés par les StatefulSets : `kubectl get pvc -n <app_namespace>`.
+
+## Tester un chart sans ArgoCD
+
+Chaque chart applicatif est un chart Helm autonome : vous pouvez le déployer avec Helm seul, sans ArgoCD ni l'App of Apps, par exemple pour tester une modification.
+
+> ⚠️ Les noms de release sont les mêmes avec Helm et avec ArgoCD, donc les ressources produites portent les mêmes noms. Dans le namespace géré par ArgoCD, un test avec Helm entre en collision avec les ressources de l'App of Apps, et ArgoCD annule vos modifications. Testez dans un autre namespace, ou désactivez d'abord l'application dans le catalogue.
+
+**Avec l'installateur**
+
+1. Dans [install.yaml](ansible/vars/install.yaml), passez `deployment_method` à `helm` et `app_namespace` à un namespace de test, qui doit déjà exister.
+2. N'activez que l'étape de l'application à tester et celles dont elle dépend (par exemple les bases de données).
+3. Lancez `make install-la-suite-donnee`. L'étape `app-of-apps` est signalée comme non applicable et ignorée.
+
+Restaurez ensuite `install.yaml`.
+
+**Avec Helm**
+
+Depuis la racine du dépôt, par exemple pour Superset :
+
+```bash
+helm dependency build charts/superset
+helm upgrade --install superset charts/superset \
+  --namespace <namespace-de-test> \
+  -f charts/superset/values-prod.yaml \
+  --set-file superset.configOverrides.config_override=charts/superset/superset_config_override.py
+```
+
+- Le nom de release (`superset`) est le `release_name` de l'étape dans `install.yaml`.
+- `--set-file` injecte les fichiers déclarés dans `file_values` ; seul Superset en a.
+- Pour vérifier le rendu sans rien installer, remplacez `helm upgrade --install` par `helm template`.
+- Si Helm signale un dépôt manquant, ajoutez-le avec `helm repo add`, à partir de l'URL indiquée dans le `Chart.yaml` du chart.
+- Pour supprimer le test : `helm uninstall superset -n <namespace-de-test>`.
+
+## Migrer un déploiement existant
+
+Cette procédure s'applique à un déploiement dont les Applications ArgoCD ont été créées par une version antérieure de l'installateur, à partir d'un fichier `manifest.yaml` par chart. Le catalogue garde les noms de ces Applications : l'App of Apps les reprend en place, sans recréer les workloads ni toucher aux données.
+
+1. **Préparer.**
+   - Récupérez cette version du dépôt (`git pull upstream main`) et poussez-la sur la révision suivie par ArgoCD.
+   - Dans [install.yaml](ansible/vars/install.yaml), renseignez `argocd_repo_url` et `argocd_target_revision` avec le dépôt et la révision de vos anciens `manifest.yaml`.
+   - Vérifiez que le catalogue [values-prod.yaml](charts/app-of-apps/values-prod.yaml) active exactement les applications déjà déployées. Une Application existante absente du catalogue n'est ni modifiée ni supprimée, mais elle reste hors de l'App of Apps.
+2. **Localiser ArgoCD.** Vérifiez où tourne ArgoCD avec `helm list -n <namespace>`, puis alignez `argocd_namespace` sur ce namespace.
+3. **Mettre ArgoCD à jour.** N'activez que l'étape `argocd` et lancez l'installateur (`make install-la-suite-donnee`). Cela ajoute l'évaluation de la santé des Applications.
+4. **Amorcer l'App of Apps.** N'activez que l'étape `app-of-apps`, les étapes `argocd-cli` et `argocd-add-repo` ayant déjà été faites, et lancez l'installateur en mode `argocd`.
+5. **Vérifier.**
+   - `kubectl get applications -n <argocd_namespace>` : les Applications portent les mêmes noms qu'avant et sont toutes `Synced` et `Healthy`, de même que l'Application racine `app-of-apps`.
+   - L'âge des pods est inchangé : `kubectl get pods -n <app_namespace>`.
+6. **Vérifier le pilotage par Git.** Activez une application non critique dans le catalogue et poussez la modification : son Application apparaît. Désactivez-la et poussez : son Application disparaît et ses ressources restent en place. Supprimez ensuite ces ressources (voir [Désactiver une application](#désactiver-une-application)).
+
+**Retour arrière**
+
+Supprimez l'Application racine :
+
+```bash
+kubectl delete application app-of-apps -n <argocd_namespace>
+```
+
+Faute de finalizer, les Applications générées et leurs workloads restent en place et continuent de se synchroniser. Vous pouvez ensuite revenir au commit précédent. Ni la migration ni le retour arrière ne suppriment de ressources.
 
 ## Commandes disponibles
 

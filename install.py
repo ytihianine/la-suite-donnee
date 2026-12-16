@@ -24,12 +24,21 @@ OPTIONS_PATH = CURR_DIR / "ansible" / "vars" / "install.yaml"
 VENV_BIN = CURR_DIR / "env" / ("Scripts" if os.name == "nt" else "bin")
 BECOME_PASSWORD_FILE = CURR_DIR / ".become-password"
 
+# A step's type is the single one of these keys it declares
+STEP_TYPES = ("playbook", "chart", "app_of_apps")
+# Why a step type does not apply to a deployment method
+NOT_APPLICABLE = {
+    ("chart", "argocd"): "managed by the App of Apps",
+    ("app_of_apps", "helm"): "argocd mode only",
+}
+
 
 @dataclass(frozen=True)
 class Options:
     name: str
     description: str
     enable: bool
+    step_type: str
     data: dict
 
 
@@ -37,6 +46,27 @@ class Options:
 class InstallOptions:
     steps: list[Options]
     deployment_method: str
+
+
+def parse_step(step: dict) -> Options:
+    """Build an install step from its install.yaml entry.
+
+    Raises:
+        ValueError: if the entry declares no type key or several of them.
+    """
+    types = [key for key in STEP_TYPES if key in step]
+    if len(types) != 1:
+        raise ValueError(
+            f"Step '{step['name']}' must declare exactly one of "
+            f"{', '.join(STEP_TYPES)}, found: {', '.join(types) or 'none'}"
+        )
+    return Options(
+        name=step["name"],
+        description=step["description"],
+        enable=step["enable"],
+        step_type=types[0],
+        data=step,
+    )
 
 
 def load_from_yaml(options_path: Path) -> InstallOptions:
@@ -47,17 +77,51 @@ def load_from_yaml(options_path: Path) -> InstallOptions:
     if deployment_method not in ("helm", "argocd"):
         raise ValueError(f"Unsupported deployment method: {deployment_method}")
 
-    steps = [
-        Options(
-            name=step["name"],
-            description=step["description"],
-            enable=step["enable"],
-            data=step,
-        )
-        for step in _options["install_steps"]
-    ]
+    steps = [parse_step(step) for step in _options["install_steps"]]
+
+    bootstraps_app_of_apps = deployment_method == "argocd" and any(
+        step.enable and step.step_type == "app_of_apps" for step in steps
+    )
+    if bootstraps_app_of_apps:
+        # Repository and revision ArgoCD reads the App of Apps from
+        for field in ("argocd_repo_url", "argocd_target_revision"):
+            if not str(_options.get(field) or "").strip():
+                raise ValueError(
+                    f"{field} is required to bootstrap the App of Apps: "
+                    f"set it in {options_path}"
+                )
 
     return InstallOptions(steps=steps, deployment_method=deployment_method)
+
+
+def get_skip_reason(step: Options, deployment_method: str) -> str | None:
+    """Return why a step does not apply to the deployment method, or None if it does."""
+    return NOT_APPLICABLE.get((step.step_type, deployment_method))
+
+
+def get_playbook(step: Options, deployment_method: str) -> str:
+    """Return the playbook that runs a step applicable to the deployment method."""
+    if step.step_type == "playbook":
+        return step.data["playbook"]
+    return f"ansible/playbooks/deploy-{deployment_method}.yaml"
+
+
+def describe_step(step: Options, deployment_method: str) -> str:
+    """Return the recap state of a step: enabled, disabled or not applicable."""
+    reason = get_skip_reason(step, deployment_method)
+    if reason is not None:
+        return f"not applicable ({reason}) {Yellow}-{Color_Off}"
+    if step.enable:
+        return f"enabled {Green}✔{Color_Off}"
+    return f"disabled {Red}✖{Color_Off}"
+
+
+def get_catalogue_apps(app_of_apps: str) -> list[str]:
+    """Return the applications enabled in the catalogue of an App of Apps chart."""
+    with (CURR_DIR / app_of_apps / "values-prod.yaml").open("r") as f:
+        catalogue = yaml.safe_load(f) or {}
+    apps = catalogue.get("apps") or {}
+    return [name for name, app in apps.items() if (app or {}).get("enabled")]
 
 
 # ==============================
@@ -121,9 +185,21 @@ def main() -> None:
     print()
     print(f"Deployment method: {user_options.deployment_method}")
     for step in user_options.steps:
-        state = "enabled" if step.enable else "disabled"
-        marker = f"{Green}✔{Color_Off}" if step.enable else f"{Red}✖{Color_Off}"
-        print(f"\t {step.name}: {state} {marker}")
+        print(f"\t {step.name}: {describe_step(step, user_options.deployment_method)}")
+    for step in user_options.steps:
+        bootstrapped = step.step_type == "app_of_apps" and step.enable
+        if (
+            bootstrapped
+            and get_skip_reason(step, user_options.deployment_method) is None
+        ):
+            app_of_apps = step.data["app_of_apps"]
+            print()
+            print(
+                "Applications deployed by the App of Apps "
+                f"({app_of_apps}/values-prod.yaml):"
+            )
+            for app in get_catalogue_apps(app_of_apps):
+                print(f"\t - {app}")
     print()
 
     choice = prompt_choice()
@@ -142,31 +218,33 @@ def main() -> None:
     total = len(user_options.steps)
     for i, step in enumerate(user_options.steps, start=1):
         print(f"[Etape {i}/{total}] [{step.name.upper()}] - {step.description}")
-        if step.enable:
-            playbook = step.data.get(
-                "playbook",
-                f"ansible/playbooks/deploy-{user_options.deployment_method}.yaml",
+        reason = get_skip_reason(step, user_options.deployment_method)
+        if reason is not None:
+            print(
+                f"{Yellow}{step.name} is not applicable ({reason})... Skipping{Color_Off}"
             )
-            become_args = (
-                ["--become-password-file", str(BECOME_PASSWORD_FILE)]
-                if BECOME_PASSWORD_FILE.is_file()
-                else []
-            )
-            run(
-                [
-                    "ansible-playbook",
-                    "-i",
-                    "localhost,",
-                    *become_args,
-                    playbook,
-                    "--extra-vars",
-                    f"@{OPTIONS_PATH}",
-                    "--extra-vars",
-                    json.dumps({"install_step": step.data}),
-                ]
-            )
-        else:
+            continue
+        if not step.enable:
             print(f"{Yellow}{step.name} is disabled... Skipping{Color_Off}")
+            continue
+        become_args = (
+            ["--become-password-file", str(BECOME_PASSWORD_FILE)]
+            if BECOME_PASSWORD_FILE.is_file()
+            else []
+        )
+        run(
+            [
+                "ansible-playbook",
+                "-i",
+                "localhost,",
+                *become_args,
+                get_playbook(step, user_options.deployment_method),
+                "--extra-vars",
+                f"@{OPTIONS_PATH}",
+                "--extra-vars",
+                json.dumps({"install_step": step.data}),
+            ]
+        )
 
 
 if __name__ == "__main__":

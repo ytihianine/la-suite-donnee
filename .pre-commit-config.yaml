@@ -8,6 +8,8 @@ repos:
         exclude: '\.md$'
     -   id: end-of-file-fixer
     -   id: check-yaml
+        # Templates Go de Helm, invalides en YAML pur : couverts par helm lint
+        exclude: '^charts/app-of-apps/templates/'
     -   id: check-added-large-files
 -   repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.12

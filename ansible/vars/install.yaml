@@ -1,7 +1,19 @@
 ---
-deployment_method: helm # argocd or helm
+# Méthode de déploiement :
+# - argocd : l'étape app-of-apps amorce l'App of Apps, qui déploie depuis Git
+#   les applications activées dans son catalogue
+#   (charts/app-of-apps/values-prod.yaml). Les étapes de chart sont ignorées.
+# - helm : chaque étape de chart activée est installée avec Helm.
+#   L'étape app-of-apps est ignorée.
+deployment_method: helm
 app_namespace: user-ytihianine
 argocd_namespace: user-ytihianine
+# Dépôt Git et révision par défaut lus par ArgoCD en mode argocd : votre dépôt,
+# qui contient les charts et le catalogue de l'App of Apps. Obligatoires
+# lorsque l'étape app-of-apps est activée en mode argocd.
+# Mettez la révision entre guillemets si elle ressemble à un nombre ("1.10").
+argocd_repo_url: https://github.com/ytihianine/la-suite-donnee.git
+argocd_target_revision: main
 
 # Keep steps ordered according to their dependencies.
 install_steps:
@@ -21,13 +33,22 @@ install_steps:
     enable: false
     playbook: ansible/playbooks/argocd-add-repo.yaml
   # ===========================
+  # App of Apps (mode argocd uniquement)
+  # ===========================
+  - name: app-of-apps
+    description: "Amorcer l'App of Apps (applications de son catalogue)"
+    enable: true
+    app_of_apps: charts/app-of-apps
+    release_name: app-of-apps
+    wait: true
+    wait_timeout: 1800 # secondes
+  # ===========================
   # Renovate Bot installation step
   # ===========================
   - name: renovatebot
     description: "Déployer Renovate Bot dans le namespace"
     enable: false
     chart: charts/renovatebot
-    manifest: charts/renovatebot/manifest.yaml
     release_name: renovatebot
   # ===========================
   # CNPG operator (requires cluster-admin privileges)
@@ -36,7 +57,6 @@ install_steps:
     description: "Déployer l'opérateur CloudNativePG (à activer par un administrateur du cluster)"
     enable: false
     chart: charts/postgres/operator
-    manifest: charts/postgres/operator/manifest.yaml
     release_name: cnpg-operator
     wait: true
   # ===========================
@@ -46,14 +66,12 @@ install_steps:
     description: "Déployer le cluster CNPG (app config)"
     enable: true
     chart: charts/postgres/config
-    manifest: charts/postgres/config/manifest.yaml
     release_name: db-config-prod
     wait: true
   - name: db-data
     description: "Déployer le cluster CNPG (app data)"
     enable: true
     chart: charts/postgres/data
-    manifest: charts/postgres/data/manifest.yaml
     release_name: db-data-prod
     wait: true
   # ===========================
@@ -64,14 +82,12 @@ install_steps:
     description: "[Legacy] Déployer la base de données (app config) Postgres"
     enable: false
     chart: charts/postgres/legacy/config
-    manifest: charts/postgres/legacy/config/manifest.yaml
     release_name: db-config-prod
     wait: true
   - name: legacy-db-data
     description: "[Legacy] Déployer la base de données (app data) Postgres"
     enable: false
     chart: charts/postgres/legacy/data
-    manifest: charts/postgres/legacy/data/manifest.yaml
     release_name: db-data-prod
     wait: true
   - name: init-postgres-db
@@ -85,7 +101,6 @@ install_steps:
     description: "Déployer Superset dans le namespace"
     enable: true
     chart: charts/superset
-    manifest: charts/superset/manifest.yaml
     release_name: superset
     file_values:
       - name: superset.configOverrides.config_override
@@ -97,7 +112,6 @@ install_steps:
     description: "Déployer Airflow dans le namespace"
     enable: true
     chart: charts/airflow
-    manifest: charts/airflow/manifest.yaml
     release_name: airflow
   # ===========================
   # Trino installation step
@@ -106,7 +120,6 @@ install_steps:
     description: "Déployer Trino dans le namespace"
     enable: false
     chart: charts/trino
-    manifest: charts/trino/manifest.yaml
     release_name: trino
   # ===========================
   # Polaris installation step
@@ -115,5 +128,4 @@ install_steps:
     description: "Déployer Polaris dans le namespace"
     enable: false
     chart: charts/polaris
-    manifest: charts/polaris/manifest.yaml
     release_name: polaris

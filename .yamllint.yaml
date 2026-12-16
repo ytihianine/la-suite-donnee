@@ -1,7 +1,9 @@
 ---
 extends: relaxed
 
-ignores:
+ignore:
   - '.ruff_cache/'
   - '.pytest_cache/'
   - 'env/'
+  # Templates Go de Helm, invalides en YAML pur : couverts par helm lint
+  - 'charts/app-of-apps/templates/'

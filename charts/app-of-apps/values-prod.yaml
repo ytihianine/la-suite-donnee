@@ -1,0 +1,88 @@
+# Catalogue de l'App of Apps : une entrée par application, indexée par le nom
+# de l'étape correspondante dans ansible/vars/install.yaml.
+# Toute modification poussée sur la révision suivie est appliquée par ArgoCD,
+# sans relancer l'installateur.
+#
+# Format d'une entrée :
+#   enabled: true               # false supprime l'Application, mais pas les
+#                               # ressources qu'elle a déployées
+#   path: charts/superset       # chemin du chart applicatif dans le dépôt
+#   syncWave: 1                 # vague de synchronisation, 0 par défaut
+#   name: superset              # nom de l'Application et de la release Helm,
+#                               # la clé par défaut ; égal au release_name
+#                               # de l'étape dans install.yaml
+#   targetRevision: feat-x      # révision propre à l'entrée, la révision
+#                               # globale par défaut
+#   valueFiles:                 # fichiers de values, relatifs au chart ;
+#     - values-prod.yaml        # [values-prod.yaml] par défaut
+#   fileParameters:             # fichiers injectés dans une value Helm
+#     - name: superset.configOverrides.config_override
+#       path: superset_config_override.py   # relatif au chart applicatif
+#
+# Une vague ne démarre que lorsque les Applications des vagues précédentes
+# sont Healthy : -1 opérateur, 0 bases de données et Renovate Bot,
+# 1 Superset, Airflow et Polaris, 2 Trino.
+apps:
+  # Opérateur CloudNativePG : il demande des droits cluster-admin et doit être
+  # installé par un administrateur du cluster. L'entrée reste présente pour
+  # l'alignement avec install.yaml.
+  cnpg-operator:
+    enabled: false
+    path: charts/postgres/operator
+    syncWave: -1
+
+  renovatebot:
+    enabled: false
+    path: charts/renovatebot
+    syncWave: 0
+
+  # Bases de données CloudNativePG.
+  # Les entrées CNPG (db-config, db-data) et legacy (legacy-db-config,
+  # legacy-db-data) portent les mêmes noms d'Application : n'activer qu'une
+  # variante de chaque base. Sinon, le rendu de l'App of Apps échoue.
+  db-config:
+    enabled: true
+    name: db-config-prod
+    path: charts/postgres/config
+    syncWave: 0
+  db-data:
+    enabled: true
+    name: db-data-prod
+    path: charts/postgres/data
+    syncWave: 0
+
+  # [Legacy] Bases de données Bitnami, exclusives des entrées CNPG ci-dessus.
+  legacy-db-config:
+    enabled: false
+    name: db-config-prod
+    path: charts/postgres/legacy/config
+    syncWave: 0
+  legacy-db-data:
+    enabled: false
+    name: db-data-prod
+    path: charts/postgres/legacy/data
+    syncWave: 0
+
+  superset:
+    enabled: true
+    path: charts/superset
+    syncWave: 1
+    fileParameters:
+      - name: superset.configOverrides.config_override
+        path: superset_config_override.py
+
+  airflow:
+    enabled: true
+    path: charts/airflow
+    syncWave: 1
+
+  polaris:
+    enabled: false
+    path: charts/polaris
+    syncWave: 1
+
+  # Trino lit le catalogue Iceberg de Polaris.
+  trino:
+    enabled: false
+    path: charts/trino
+    syncWave: 2

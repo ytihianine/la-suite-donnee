@@ -1,28 +1,73 @@
 ---
-- name: Deploy an application with Argo CD
+- name: Bootstrap the App of Apps with Argo CD
   hosts: localhost
   connection: local
   gather_facts: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    # The wait lasts at most wait_timeout seconds, with a check every wait_delay
+    wait_delay: 10
+    wait_timeout: "{{ install_step.wait_timeout | default(600) }}"
   tasks:
-    - name: Apply the Argo CD application
+    - name: Create or update the root Application
       kubernetes.core.k8s:
         state: present
-        namespace: "{{ argocd_namespace }}"
-        src: "{{ playbook_dir }}/../../{{ install_step.manifest }}"
+        definition:
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: "{{ install_step.release_name }}"
+            namespace: "{{ argocd_namespace }}"
+          spec:
+            project: default
+            source:
+              repoURL: "{{ argocd_repo_url | string }}"
+              targetRevision: "{{ argocd_target_revision | string }}"
+              path: "{{ install_step.app_of_apps }}"
+              helm:
+                valueFiles:
+                  - values-prod.yaml
+                # Deployment identity of the generated Applications
+                parameters:
+                  - name: repoURL
+                    value: "{{ argocd_repo_url | string }}"
+                    forceString: true
+                  - name: targetRevision
+                    value: "{{ argocd_target_revision | string }}"
+                    forceString: true
+                  - name: destination.namespace
+                    value: "{{ app_namespace | string }}"
+                    forceString: true
+            # The generated Applications live where Argo CD watches them
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: "{{ argocd_namespace }}"
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true
 
-    - name: Wait for the application to be healthy and synced
-      kubernetes.core.k8s_info:
-        api_version: argoproj.io/v1alpha1
-        kind: Application
-        namespace: "{{ argocd_namespace }}"
-        name: "{{ install_step.release_name }}"
-      register: application
-      until: >-
-        application.resources | length > 0 and
-        application.resources[0].status.health.status | default('') == 'Healthy' and
-        application.resources[0].status.sync.status | default('') == 'Synced'
-      retries: 60
-      delay: 5
+    - name: Wait for the App of Apps
       when: install_step.wait | default(false) | bool
+      block:
+        - name: Wait for the App of Apps to be Synced and Healthy
+          kubernetes.core.k8s_info:
+            api_version: argoproj.io/v1alpha1
+            kind: Application
+            namespace: "{{ argocd_namespace }}"
+            name: "{{ install_step.release_name }}"
+          register: application
+          until: >-
+            application.resources | length > 0 and
+            application.resources[0].status.health.status | default('') == 'Healthy' and
+            application.resources[0].status.sync.status | default('') == 'Synced'
+          retries: "{{ ((wait_timeout | int) / wait_delay) | round(0, 'ceil') | int }}"
+          delay: "{{ wait_delay }}"
+      rescue:
+        - name: Report the App of Apps as not ready
+          ansible.builtin.fail:
+            msg: >-
+              The App of Apps {{ install_step.release_name }} is not Synced
+              and Healthy after {{ wait_timeout }} s. Check the state of the
+              Applications with:
+              kubectl get applications -n {{ argocd_namespace }}

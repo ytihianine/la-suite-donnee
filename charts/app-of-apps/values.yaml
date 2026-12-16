@@ -1,0 +1,39 @@
+# Valeurs par défaut de l'App of Apps.
+# Le catalogue des applications est dans values-prod.yaml.
+
+# Dépôt Git lu par ArgoCD. Obligatoire : l'installateur le fournit à partir
+# d'argocd_repo_url (ansible/vars/install.yaml).
+repoURL: ""
+
+# Révision suivie par défaut par les Applications générées. L'installateur la
+# fournit à partir d'argocd_target_revision. Une entrée du catalogue peut la
+# remplacer par sa propre targetRevision.
+targetRevision: main
+
+destination:
+  server: https://kubernetes.default.svc
+  # Namespace où les applications sont déployées. Obligatoire : l'installateur
+  # le fournit à partir d'app_namespace.
+  namespace: ""
+
+# Projet ArgoCD des Applications générées.
+project: default
+
+# Politique de synchronisation de chaque Application générée.
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+  # ArgoCD ne relance pas de lui-même une synchronisation automatique en échec
+  # pour un même commit : ces nouvelles tentatives couvrent par exemple une
+  # base de données qui n'accepte pas encore de connexions.
+  retry:
+    limit: 5
+    backoff:
+      duration: 10s
+      factor: 2
+      maxDuration: 3m
+
+# Catalogue des applications, indexé par le nom de l'étape d'install.yaml.
+# Voir values-prod.yaml pour le format d'une entrée.
+apps: {}
