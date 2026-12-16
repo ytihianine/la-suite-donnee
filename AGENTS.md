@@ -22,7 +22,7 @@
 ## Architecture
 
 - **charts/** — one standalone umbrella chart per app (postgres CNPG and legacy, superset, airflow, renovatebot, polaris, trino), each with `Chart.yaml`, `values-prod.yaml` and optional `templates/`. Each is deployable with Helm alone and holds no ArgoCD definition.
-- **charts/app-of-apps/** — the ArgoCD App of Apps, the only source of ArgoCD Applications: one Application per entry enabled in its catalogue (`values-prod.yaml`), ordered by sync waves, without cascade-deletion finalizer. Repo URL, default revision and app namespace are Helm parameters set by the installer. Catalogue keys, paths, names and injected files must match the chart steps of `ansible/vars/install.yaml` (enforced by `tests/test_app_of_apps.py`). Its templates use Go expressions, so they are excluded from `check-yaml` and yamllint; `helm lint` covers them.
+- **charts/app-of-apps/** — the ArgoCD App of Apps, the only source of ArgoCD Applications: one Application per entry enabled in its catalogue (`values-prod.yaml`), ordered by sync waves. The generated Applications and the root Application (created by `deploy-argocd.yaml`) carry the foreground cascade-deletion finalizer `resources-finalizer.argocd.argoproj.io`: deleting the root, or disabling, removing or renaming a catalogue entry, deletes the app's resources, data included. Self-heal restores a generated Application's finalizer if it is removed by hand; only a non-cascading deletion of the root keeps resources (see the README). Repo URL, default revision and app namespace are Helm parameters set by the installer. Catalogue keys, paths, names and injected files must match the chart steps of `ansible/vars/install.yaml` (enforced by `tests/test_app_of_apps.py`). Its templates use Go expressions, so they are excluded from `check-yaml` and yamllint; `helm lint` covers them.
 - **images/** — Dockerfiles for custom Superset, Airflow, Trino, and Polaris images.
 - **ansible/playbooks/** — localhost playbooks for ArgoCD install, ARGOCD CLI and DB init, plus `deploy-helm.yaml` (installs a chart in helm mode) and `deploy-argocd.yaml` (creates the App of Apps root Application in argocd mode).
 - **install.py** — interactive orchestrator that reads `ansible/vars/install.yaml` (deployment method, namespaces, ArgoCD repo and revision, ordered steps). Each step has exactly one type: `playbook` (both modes), `chart` (helm mode only) or `app_of_apps` (argocd mode only).
@@ -37,7 +37,8 @@
 
 ## Gotchas
 
-- **PVCs must be deleted** before re-deploying Postgres with new passwords. Data loss risk — the README warns explicitly.
+- **PVCs must be deleted** before re-deploying Postgres with new passwords. Deleting a database now deletes its PVCs, and so its data: CNPG clusters own their PVCs, and the legacy Bitnami charts set `persistentVolumeClaimRetentionPolicy.whenDeleted: Delete`. This applies to disabling the catalogue entry, deleting the App of Apps and `helm uninstall`. Back up first; the README warns explicitly.
+- **StatefulSet volumes**: `scripts/helm-template.sh` (Helm Render CI) pipes each rendered app chart to `scripts/check-pvc-retention.py`, which fails on any StatefulSet with `volumeClaimTemplates` whose `persistentVolumeClaimRetentionPolicy.whenDeleted` is not `Delete`. Set it in the chart's `values-prod.yaml` when enabling persistence.
 - `install.py` runs `make` subcommands from its own directory (`os.getcwd` is overridden). Do not move it.
 - No `.env` file is used (`.env.example` was removed). Docker image build versions are passed as `*_VERSION` make args (e.g. `make build-trino TRINO_VERSION=484`).
 - CI lint uses Python 3.14 (not 3.12 as in the README prereqs). The Makefile uses `PYTHON := python3` which resolves to whatever is in the venv.

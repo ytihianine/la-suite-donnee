@@ -3,14 +3,21 @@
 # Toute modification poussée sur la révision suivie est appliquée par ArgoCD,
 # sans relancer l'installateur.
 #
+# ⚠️ Suppression en cascade : passer une entrée à enabled: false, la retirer ou
+# changer son name supprime son Application et toutes les ressources qu'elle a
+# déployées, données comprises (bases, PVC, Secrets). Sauvegardez les données
+# avant de modifier une entrée de base de données.
+#
 # Format d'une entrée :
-#   enabled: true               # false supprime l'Application, mais pas les
-#                               # ressources qu'elle a déployées
+#   enabled: true               # false supprime l'Application et ses
+#                               # ressources, données comprises
 #   path: charts/superset       # chemin du chart applicatif dans le dépôt
 #   syncWave: 1                 # vague de synchronisation, 0 par défaut
 #   name: superset              # nom de l'Application et de la release Helm,
 #                               # la clé par défaut ; égal au release_name
-#                               # de l'étape dans install.yaml
+#                               # de l'étape dans install.yaml. Le changer
+#                               # supprime l'Application et ses ressources,
+#                               # puis en crée une nouvelle
 #   targetRevision: feat-x      # révision propre à l'entrée, la révision
 #                               # globale par défaut
 #   valueFiles:                 # fichiers de values, relatifs au chart ;
@@ -25,7 +32,9 @@
 apps:
   # Opérateur CloudNativePG : il demande des droits cluster-admin et doit être
   # installé par un administrateur du cluster. L'entrée reste présente pour
-  # l'alignement avec install.yaml.
+  # l'alignement avec install.yaml. Ne l'activez pas : supprimer l'App of Apps
+  # ou désactiver l'entrée supprimerait l'opérateur, et peut-être ses CRD, pour
+  # tout le cluster.
   cnpg-operator:
     enabled: false
     path: charts/postgres/operator

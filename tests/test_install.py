@@ -611,7 +611,8 @@ def test_deploy_argocd_builds_root_application_from_install_settings():
     root = k8s_task(deploy_argocd_tasks(), "present", "Application")[
         "kubernetes.core.k8s"
     ]["definition"]
-    assert "finalizers" not in root["metadata"]
+    # Deleting the root, even with kubectl, deletes everything it deployed
+    assert root["metadata"]["finalizers"] == ["resources-finalizer.argocd.argoproj.io"]
     parameters = root["spec"]["source"]["helm"]["parameters"]
     assert all(parameter["forceString"] is True for parameter in parameters)
     values = {parameter["name"]: parameter["value"] for parameter in parameters}

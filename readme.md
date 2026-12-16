@@ -22,6 +22,8 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
     - [Ordre de déploiement](#ordre-de-déploiement)
     - [Tester une branche pour une seule application](#tester-une-branche-pour-une-seule-application)
     - [Désactiver une application](#désactiver-une-application)
+    - [Supprimer la Suite Donnée](#supprimer-la-suite-donnée)
+    - [Supprimer sans cascade](#supprimer-sans-cascade)
   - [Dépôt privé](#dépôt-privé)
     - [Configurer l'accès](#configurer-laccès)
     - [Enregistrement du dépôt dans ArgoCD](#enregistrement-du-dépôt-dans-argocd)
@@ -30,6 +32,7 @@ Ce dépôt est un guide d'installation de l'ensemble des outils qui composent la
     - [Migrer depuis `argocd-add-repo`](#migrer-depuis-argocd-add-repo)
   - [Tester un chart sans ArgoCD](#tester-un-chart-sans-argocd)
   - [Migrer un déploiement existant](#migrer-un-déploiement-existant)
+  - [Mise à niveau vers la suppression en cascade](#mise-à-niveau-vers-la-suppression-en-cascade)
   - [Commandes disponibles](#commandes-disponibles)
   - [Guides complémentaires](#guides-complémentaires)
 
@@ -326,7 +329,9 @@ Les valeurs définissent le nom, les ressources, le stockage et la version de Po
 
 En mode `argocd`, les étapes `db-config` et `db-data` d'[install.yaml](ansible/vars/install.yaml) sont ignorées : activez les entrées `db-config` et `db-data` du catalogue de l'App of Apps, [values-prod.yaml](charts/app-of-apps/values-prod.yaml). Le dépôt, la révision et le namespace sont fournis par `install.yaml` (voir [App of Apps](#app-of-apps)).
 
-> ⚠️ Les charts CNPG créent de nouveaux clusters et ne réutilisent pas les PVC Bitnami. Sauvegardez puis restaurez les données vers CNPG avant de basculer les applications; conservez les anciens charts sous [charts/postgres/legacy](charts/postgres/legacy) jusqu'à validation de la migration.
+> ⚠️ Supprimer une base supprime ses données. Les clusters CNPG suppriment leurs PVC avec eux, et les bases legacy (Bitnami) suppriment le PVC de leur StatefulSet (`persistentVolumeClaimRetentionPolicy` dans leur `values-prod.yaml`, Kubernetes 1.27 ou plus récent). Cela vaut pour la désactivation de l'entrée dans le catalogue de l'App of Apps, pour la suppression de l'App of Apps, et pour `helm uninstall` en mode `helm`.
+
+> ⚠️ Les charts CNPG créent de nouveaux clusters et ne réutilisent pas les PVC Bitnami. Sauvegardez puis restaurez les données vers CNPG avant de basculer les applications; conservez les anciens charts sous [charts/postgres/legacy](charts/postgres/legacy) jusqu'à validation de la migration. La base legacy et la base CNPG portent le même nom d'Application et de release : en mode `argocd` comme en mode `helm`, la bascule supprime le StatefulSet Bitnami et son PVC. La sauvegarde est alors la seule voie de retour.
 
 **Initialiser les bases de données**
 
@@ -520,10 +525,10 @@ apps:
 
 | Clé | Description | Valeur par défaut |
 |---|---|---|
-| `enabled` | Génère l'Application de l'entrée lorsqu'elle vaut `true` | aucune : l'Application n'est pas générée |
+| `enabled` | Génère l'Application de l'entrée lorsqu'elle vaut `true`. Passer à `false` supprime l'Application et ses ressources, données comprises (voir [Désactiver une application](#désactiver-une-application)) | aucune : l'Application n'est pas générée |
 | `path` | Chemin du chart applicatif dans le dépôt | aucune |
 | `syncWave` | Vague de synchronisation (voir [Ordre de déploiement](#ordre-de-déploiement)) | `0` |
-| `name` | Nom de l'Application, qui est aussi le nom de la release Helm. Il doit être égal au `release_name` de l'étape d'`install.yaml` | la clé de l'entrée |
+| `name` | Nom de l'Application, qui est aussi le nom de la release Helm. Il doit être égal au `release_name` de l'étape d'`install.yaml`. Le changer supprime l'Application et ses ressources, puis en crée une nouvelle | la clé de l'entrée |
 | `targetRevision` | Révision Git lue par cette Application uniquement | la révision globale |
 | `valueFiles` | Fichiers de values, relatifs au chart applicatif | `[values-prod.yaml]` |
 | `fileParameters` | Fichiers injectés dans une value Helm : `name` (la value) et `path` (relatif au chart applicatif) | aucun |
@@ -571,24 +576,109 @@ Ne modifiez pas la révision directement dans l'Application : ArgoCD annule la m
 
 ### Désactiver une application
 
-Passer `enabled` à `false`, ou retirer l'entrée, puis pousser la modification supprime l'Application, mais pas les ressources qu'elle a déployées. Ni l'App of Apps ni les Applications générées ne portent de finalizer de suppression en cascade : une erreur dans le catalogue ne peut donc pas supprimer de données. Les ressources restent en place, sans être synchronisées. Réactiver l'entrée les reprend.
+> ⚠️ Désactiver une application supprime ses données. Sauvegardez-les avant de modifier une entrée de base de données.
 
-De même, supprimer l'Application racine (`kubectl delete application app-of-apps -n <argocd_namespace>`) laisse en place les Applications générées et leurs ressources.
+Passer `enabled` à `false`, ou retirer l'entrée, puis pousser la modification supprime l'Application **et toutes les ressources qu'elle a déployées**, données comprises : Deployments, StatefulSets, Services, ConfigMaps, Secrets, clusters CNPG et PVC. Chaque Application générée porte en effet le finalizer de suppression en cascade d'ArgoCD, `resources-finalizer.argocd.argoproj.io`. Réactiver l'entrée redéploie l'application à neuf, sans ses anciennes données.
 
-**Supprimer volontairement les ressources d'une application**
+Changer le `name` d'une entrée a le même effet : ArgoCD supprime l'Application de l'ancien nom et ses ressources, puis crée une Application sous le nouveau nom, avec de nouvelles ressources.
 
-> ⚠️ Cette procédure supprime les ressources de l'application, données comprises (bases de données, PVC, Secrets). Sauvegardez-les avant de commencer.
+L'Application ne disparaît qu'une fois toutes ses ressources supprimées ; en attendant, elle reste à l'état `Terminating`. Vérifiez ensuite qu'il ne reste rien : `kubectl get all,pvc,secret,configmap -n <app_namespace>`.
 
-1. Si l'application est déjà désactivée, réactivez-la, poussez la modification, puis attendez que son Application soit `Synced`.
-2. Ajoutez le finalizer de suppression en cascade à son Application :
+Un catalogue dont le rendu échoue, par exemple parce que deux entrées activées portent le même nom, n'est pas appliqué : ArgoCD ne supprime rien.
+
+Pour retirer une application du catalogue en gardant ses ressources, voir [Supprimer sans cascade](#supprimer-sans-cascade). Pour tout supprimer, voir [Supprimer la Suite Donnée](#supprimer-la-suite-donnée).
+
+### Supprimer la Suite Donnée
+
+> ⚠️ Cette procédure supprime toutes les applications de la Suite Donnée et leurs données : bases de données, PVC, Secrets. Elle est irréversible. Sauvegardez les données avant de commencer.
+
+L'Application racine et les Applications générées portent le finalizer de suppression en cascade d'ArgoCD. Supprimer la racine supprime donc les Applications générées, puis toutes les ressources qu'elles ont déployées, quel que soit l'outil utilisé : interface d'ArgoCD, CLI `argocd` ou `kubectl`.
+
+1. **Sauvegarder** les bases de données et toute donnée à conserver.
+2. **Supprimer l'Application racine**, au choix :
+   - dans l'interface d'ArgoCD, avec le bouton *Delete* de l'Application `app-of-apps`, propagation *Foreground* ;
+   - avec la CLI `argocd` (étape `argocd-cli`) : `argocd app delete app-of-apps` ;
+   - avec `kubectl` :
+
+     ```bash
+     kubectl delete application app-of-apps -n <argocd_namespace> --wait=false
+     ```
+
+3. **Attendre la fin de la suppression.** L'Application racine reste à l'état `Terminating` jusqu'à ce que toutes les Applications générées et leurs ressources soient supprimées, ce qui peut prendre plusieurs minutes :
+
+   ```bash
+   kubectl wait --for=delete application/app-of-apps -n <argocd_namespace> --timeout=30m
+   ```
+
+   Pendant ce temps, n'arrêtez pas ArgoCD et ne relancez pas l'installateur : ArgoCD supprime les ressources, et une Application sans ArgoCD pour la traiter resterait bloquée. Suivez l'avancement avec `kubectl get applications -n <argocd_namespace>`.
+4. **Vérifier** qu'il ne reste rien de la Suite Donnée :
+
+   ```bash
+   kubectl get all,pvc,secret,configmap -n <app_namespace>
+   ```
+
+   Si ArgoCD tourne dans ce même namespace, ses propres ressources restent. Le ConfigMap `kube-root-ca.crt` est créé par Kubernetes dans chaque namespace. Supprimez à la main ce qui reste d'autre.
+5. **Dépôt privé** : supprimez le Secret des identifiants du dépôt. Il est créé par l'installateur, pas par ArgoCD, et n'est pas supprimé avec la racine. Révoquez ensuite le jeton.
+
+   ```bash
+   kubectl delete secret app-of-apps-repo -n <argocd_namespace>
+   ```
+
+Pour désinstaller aussi ArgoCD, attendez la fin de l'étape 3, puis lancez `helm uninstall argocd -n <argocd_namespace>`.
+
+**Application bloquée en `Terminating`**
+
+Une Application reste `Terminating` quand ArgoCD ne peut pas supprimer l'une de ses ressources, ou quand ArgoCD ne tourne plus. Consultez d'abord l'erreur signalée par ArgoCD :
 
 ```bash
-kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type merge \
-  -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}'
+kubectl get application <nom-de-l-application> -n <argocd_namespace> \
+  -o jsonpath='{.status.conditions}'
 ```
 
-3. Désactivez l'entrée dans le catalogue et poussez la modification. L'App of Apps supprime l'Application, et le finalizer supprime ses ressources.
-4. Vérifiez qu'il ne reste rien. Kubernetes conserve notamment les PVC créés par les StatefulSets : `kubectl get pvc -n <app_namespace>`.
+En dernier recours, retirez son finalizer. L'Application disparaît aussitôt, mais les ressources qui n'ont pas encore été supprimées restent en place : supprimez-les à la main.
+
+```bash
+kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type json \
+  -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+```
+
+### Supprimer sans cascade
+
+Une suppression sans cascade retire une Application sans toucher à ses ressources. C'est la procédure de retour arrière : les applications restent en place.
+
+**Application racine**
+
+Au choix :
+
+- dans l'interface d'ArgoCD, avec le bouton *Delete* de l'Application `app-of-apps`, propagation *Non-cascading* ;
+- avec la CLI `argocd` : `argocd app delete app-of-apps --cascade=false` ;
+- avec `kubectl`, en retirant d'abord le finalizer de la racine. Sans ce retrait, `kubectl delete` supprime tout.
+
+  ```bash
+  kubectl patch application app-of-apps -n <argocd_namespace> --type json \
+    -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+  kubectl delete application app-of-apps -n <argocd_namespace>
+  ```
+
+Les Applications générées restent en place, gardent leur finalizer et continuent de se synchroniser depuis Git. Le Secret `app-of-apps-repo` d'un dépôt privé reste lui aussi en place. En revanche, plus rien n'applique le catalogue : aucune Application n'est créée, modifiée ni supprimée. Pour recréer la racine, relancez l'installateur avec la seule étape `app-of-apps` activée : elle reprend les Applications existantes, sans recréer leurs pods.
+
+**Retirer une application du catalogue en gardant ses ressources**
+
+Retirer à la main le finalizer d'une Application générée ne suffit pas : l'App of Apps le rétablit en quelques secondes, et désactiver l'entrée supprimerait alors les ressources. Passez par une suppression sans cascade de la racine :
+
+1. Supprimez la racine sans cascade (voir ci-dessus).
+2. Retirez le finalizer de l'Application, puis supprimez-la :
+
+   ```bash
+   kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type json \
+     -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+   kubectl delete application <nom-de-l-application> -n <argocd_namespace>
+   ```
+
+3. Désactivez l'entrée dans le catalogue et poussez la modification sur la révision suivie.
+4. Relancez l'installateur avec la seule étape `app-of-apps` activée. La racine est recréée et reprend les autres Applications.
+
+Respectez cet ordre : une racine recréée avant l'étape 3 recréerait l'Application de l'entrée. Les ressources de l'application restent ensuite en place, sans être synchronisées ; supprimez-les à la main lorsque vous n'en avez plus besoin.
 
 ## Dépôt privé
 
@@ -718,6 +808,8 @@ helm upgrade --install superset charts/superset \
 
 Cette procédure s'applique à un déploiement dont les Applications ArgoCD ont été créées par une version antérieure de l'installateur, à partir d'un fichier `manifest.yaml` par chart. Le catalogue garde les noms de ces Applications : l'App of Apps les reprend en place, sans recréer les workloads ni toucher aux données.
 
+> ⚠️ Une fois reprises par l'App of Apps, les Applications portent le finalizer de suppression en cascade : désactiver une entrée du catalogue supprime alors les ressources de l'application, données comprises (voir [Désactiver une application](#désactiver-une-application)). Sauvegardez les bases avant de commencer.
+
 1. **Préparer.**
    - Récupérez cette version du dépôt (`git pull upstream main`) et poussez-la sur la révision suivie par ArgoCD.
    - Dans [install.yaml](ansible/vars/install.yaml), renseignez `argocd_repo_url` et `argocd_target_revision` avec le dépôt et la révision de vos anciens `manifest.yaml`.
@@ -728,17 +820,55 @@ Cette procédure s'applique à un déploiement dont les Applications ArgoCD ont 
 5. **Vérifier.**
    - `kubectl get applications -n <argocd_namespace>` : les Applications portent les mêmes noms qu'avant et sont toutes `Synced` et `Healthy`, de même que l'Application racine `app-of-apps`.
    - L'âge des pods est inchangé : `kubectl get pods -n <app_namespace>`.
-6. **Vérifier le pilotage par Git.** Activez une application non critique dans le catalogue et poussez la modification : son Application apparaît. Désactivez-la et poussez : son Application disparaît et ses ressources restent en place. Supprimez ensuite ces ressources (voir [Désactiver une application](#désactiver-une-application)).
+   - Toutes les Applications, racine comprise, portent le finalizer de suppression en cascade (voir [Mise à niveau vers la suppression en cascade](#mise-à-niveau-vers-la-suppression-en-cascade), étape 4).
+6. **Vérifier le pilotage par Git.** Activez une application non critique, sans données à conserver, dans le catalogue et poussez la modification : son Application apparaît. Désactivez-la et poussez : son Application disparaît avec ses ressources.
 
 **Retour arrière**
 
-Supprimez l'Application racine :
+Supprimez l'Application racine **sans cascade** (voir [Supprimer sans cascade](#supprimer-sans-cascade)), par exemple :
 
 ```bash
+kubectl patch application app-of-apps -n <argocd_namespace> --type json \
+  -p '[{"op":"remove","path":"/metadata/finalizers"}]'
 kubectl delete application app-of-apps -n <argocd_namespace>
 ```
 
-Faute de finalizer, les Applications générées et leurs workloads restent en place et continuent de se synchroniser. Vous pouvez ensuite revenir au commit précédent. Ni la migration ni le retour arrière ne suppriment de ressources.
+> ⚠️ Ne lancez pas `kubectl delete` sans avoir retiré le finalizer : la suppression de la racine supprimerait toutes les applications et leurs données.
+
+Les Applications générées et leurs workloads restent en place et continuent de se synchroniser. Elles portent toutefois le finalizer de suppression en cascade, que l'ancien installateur ne retire pas. Retirez-le de chacune d'elles (par exemple `db-config-prod`, `db-data-prod`, `superset`, `airflow`) :
+
+```bash
+kubectl patch application <nom-de-l-application> -n <argocd_namespace> --type json \
+  -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+```
+
+Vous pouvez ensuite revenir au commit précédent. Ni la migration ni le retour arrière ne suppriment de ressources.
+
+## Mise à niveau vers la suppression en cascade
+
+Cette procédure s'applique à un déploiement déjà piloté par l'App of Apps, mais amorcé avant l'ajout de la suppression en cascade : ni l'Application racine ni les Applications générées ne portent de finalizer.
+
+> ⚠️ Après la mise à niveau, désactiver une entrée du catalogue, la retirer ou changer son `name` supprime les ressources de l'application, données comprises. Il en va de même pour la suppression de la racine (voir [Supprimer la Suite Donnée](#supprimer-la-suite-donnée)).
+
+1. **Sauvegarder** les bases de données.
+2. **Pousser** cette version sur la révision suivie par l'App of Apps. À la synchronisation suivante de la racine, les Applications générées reçoivent le finalizer, sans recréer de pods. Les StatefulSets des bases legacy reçoivent la politique de suppression de leurs PVC (voir le paragraphe Bases de données de [Configuration des applications](#configuration-des-applications)).
+3. **Relancer l'installateur** avec la seule étape `app-of-apps` activée dans [install.yaml](ansible/vars/install.yaml). L'Application racine reçoit le finalizer, sans être recréée. Elle n'est pas gérée par Git : un simple push ne suffit pas.
+4. **Vérifier** que chaque Application porte le finalizer `resources-finalizer.argocd.argoproj.io`, et que l'âge des pods est inchangé (`kubectl get pods -n <app_namespace>`) :
+
+   ```bash
+   kubectl get applications -n <argocd_namespace> \
+     -o custom-columns=NOM:.metadata.name,FINALIZERS:.metadata.finalizers
+   ```
+
+**Retour arrière**
+
+1. Revenez au commit précédent et poussez-le sur la révision suivie. ArgoCD retire le finalizer des Applications générées, puisqu'il ne figure plus dans le rendu du catalogue.
+2. Retirez à la main le finalizer de l'Application racine. L'installateur précédent ne le retire pas :
+
+   ```bash
+   kubectl patch application app-of-apps -n <argocd_namespace> --type json \
+     -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+   ```
 
 ## Commandes disponibles
 

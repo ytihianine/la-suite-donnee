@@ -61,6 +61,12 @@
           metadata:
             name: "{{ install_step.release_name }}"
             namespace: "{{ argocd_namespace }}"
+            # Deleting the root, even with kubectl, deletes the generated
+            # Applications, then their resources. Foreground variant: the root
+            # disappears last. An existing root gets the finalizer through a
+            # patch, without being recreated.
+            finalizers:
+              - resources-finalizer.argocd.argoproj.io
           spec:
             project: default
             source:

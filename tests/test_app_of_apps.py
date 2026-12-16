@@ -140,9 +140,12 @@ def test_sync_wave_annotation_defaults_to_zero(applications):
 
 
 @requires_helm
-def test_applications_have_no_finalizers(applications):
+def test_applications_delete_their_resources_in_cascade(applications):
+    # Foreground variant: an Application disappears only after its resources
     for app in applications.values():
-        assert "finalizers" not in app["metadata"]
+        assert app["metadata"]["finalizers"] == [
+            "resources-finalizer.argocd.argoproj.io"
+        ]
 
 
 @requires_helm

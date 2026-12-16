@@ -49,4 +49,9 @@ for chart in "${charts[@]}"; do
       "only charts/app-of-apps may define Argo CD Applications" >&2
     exit 1
   fi
+  # Deleting an application must delete its volumes: every StatefulSet that
+  # requests PVCs deletes them along with it
+  if [ "$chart" != "charts/app-of-apps" ]; then
+    python3 scripts/check-pvc-retention.py "$chart" <<<"$rendered"
+  fi
 done

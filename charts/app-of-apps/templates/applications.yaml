@@ -2,8 +2,10 @@
 Génère une Application ArgoCD par entrée activée du catalogue (.Values.apps).
 Les Applications vivent dans le namespace de l'App of Apps (Release.Namespace)
 et déploient dans destination.namespace.
-Aucune Application ne porte de finalizer : désactiver une entrée supprime son
-Application, jamais les ressources qu'elle a déployées.
+Chaque Application porte le finalizer de suppression en cascade d'ArgoCD :
+supprimer une Application, en désactivant ou en retirant son entrée, en
+changeant son nom, ou en supprimant l'App of Apps, supprime aussi toutes les
+ressources qu'elle a déployées, données comprises.
 */ -}}
 {{- $repoURL := required "repoURL est obligatoire : dépôt Git lu par ArgoCD (argocd_repo_url dans ansible/vars/install.yaml)" .Values.repoURL -}}
 {{- $namespace := required "destination.namespace est obligatoire : namespace des applications (app_namespace dans ansible/vars/install.yaml)" .Values.destination.namespace -}}
@@ -21,6 +23,10 @@ kind: Application
 metadata:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
+  # Variante « foreground » : l'Application ne disparaît qu'une fois ses
+  # ressources supprimées.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
   annotations:
     argocd.argoproj.io/sync-wave: {{ $app.syncWave | default 0 | quote }}
 spec:
