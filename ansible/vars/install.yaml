@@ -13,7 +13,7 @@ argocd_namespace: user-ytihianine
 # lorsque l'étape app-of-apps est activée en mode argocd.
 # Mettez la révision entre guillemets si elle ressemble à un nombre ("1.10").
 argocd_repo_url: https://github.com/ytihianine/la-suite-donnee.git
-argocd_target_revision: main
+argocd_target_revision: feat/use-app-of-apps
 
 # Keep steps ordered according to their dependencies.
 install_steps:
