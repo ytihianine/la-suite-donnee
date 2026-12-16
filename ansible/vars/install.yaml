@@ -5,7 +5,7 @@
 #   (charts/app-of-apps/values-prod.yaml). Les étapes de chart sont ignorées.
 # - helm : chaque étape de chart activée est installée avec Helm.
 #   L'étape app-of-apps est ignorée.
-deployment_method: helm
+deployment_method: argocd
 app_namespace: user-ytihianine
 argocd_namespace: user-ytihianine
 # Dépôt Git et révision par défaut lus par ArgoCD en mode argocd : votre dépôt,
