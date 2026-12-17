@@ -22,5 +22,14 @@ jobs:
         with:
           version: 4.3.3
 
+      # scripts/check-pvc-retention.py reads the rendered charts with PyYAML
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
       - name: Run helm template
         run: bash scripts/helm-template.sh

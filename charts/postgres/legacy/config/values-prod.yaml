@@ -25,3 +25,10 @@ postgresql:
     persistence:
       volumeName: "data"
       size: 20Gi
+    # Supprimer la base (désactivation dans le catalogue de l'App of Apps,
+    # suppression de l'App of Apps ou helm uninstall) supprime aussi son PVC,
+    # donc ses données. Réduire le nombre de réplicas les conserve.
+    persistentVolumeClaimRetentionPolicy:
+      enabled: true
+      whenDeleted: Delete
+      whenScaled: Retain

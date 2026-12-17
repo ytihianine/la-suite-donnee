@@ -14,7 +14,8 @@
   kubernetes.core.helm:
     name: "{{ helm.release_name }}"
     chart_ref: "{{ helm.repo_name }}/{{ helm.chart_name }}"
-    release_namespace: "{{ k8s.namespace }}"
+    # argocd_namespace comes from install.yaml when run by the installer
+    release_namespace: "{{ argocd_namespace | default(k8s.namespace) }}"
     create_namespace: false   # You don't have cluster-admin rights
     values_files:
       - "{{ values_files.tmp_path }}"

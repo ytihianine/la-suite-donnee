@@ -18,19 +18,19 @@ airflow:
   defaultAirflowRepository: apache/airflow
 
   # Default airflow tag to deploy
-  defaultAirflowTag: "3.3.2"
+  defaultAirflowTag: "3.4.0"
 
   # Default airflow digest. If specified, it takes precedence over tag
   defaultAirflowDigest: ~
 
   # Airflow version (Used to make some decisions based on Airflow Version being deployed)
-  airflowVersion: "3.3.2"
+  airflowVersion: "3.4.0"
 
   # Images
   images:
     airflow:
       repository: ghcr.io/ytihianine/la-suite-donnee/apache-airflow
-      tag: 3.3.2-latest
+      tag: 3.4.0-latest
       # Specifying digest takes precedence over tag.
       # digest:
       pullPolicy: Always
@@ -131,25 +131,25 @@ airflow:
   workers:
     persistence:
       # Enable persistent volumes
-      enabled: false
+      enabled: true
       # This policy determines whether PVCs should be deleted when StatefulSet is scaled down or removed.
       persistentVolumeClaimRetentionPolicy:
         whenDeleted: Delete
         whenScaled: Delete
       # Volume size for triggerer StatefulSet
-      size: 10Gi
+      size: 5Gi
 
   # Airflow Triggerer Config
   triggerer:
     persistence:
       # Enable persistent volumes
-      enabled: false
+      enabled: true
       # This policy determines whether PVCs should be deleted when StatefulSet is scaled down or removed.
       persistentVolumeClaimRetentionPolicy:
         whenDeleted: Delete
         whenScaled: Delete
       # Volume size for triggerer StatefulSet
-      size: 10Gi
+      size: 5Gi
 
   postgresql:
     enabled: false
@@ -161,11 +161,14 @@ airflow:
 
     persistence:
       # Enable persistent volumes
-      enabled: false
+      enabled: true
       # Volume size for worker StatefulSet
       size: 1Gi
       # If using a custom storageClass, pass name ref to all statefulSets here
       storageClassName: "longhorn"
+      persistentVolumeClaimRetentionPolicy:
+        whenDeleted: Delete
+      #   whenScaled: Delete
 
   # Git sync
   dags:
@@ -216,7 +219,7 @@ airflow:
       enabled: true
 
       # Volume size for logs
-      size: 20Gi
+      size: 5Gi
 
       # Annotations for the logs PVC
       annotations: {}

@@ -1,8 +1,0 @@
----
-- name: Install ArgoCD on Kubernetes
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  # become: yes
-  roles:
-    - { role: apps/argocd-add-repo }

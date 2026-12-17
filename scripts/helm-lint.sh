@@ -13,6 +13,7 @@ helm repo update
 
 # Lint each Helm chart
 charts=(
+  charts/app-of-apps
   charts/superset
   charts/airflow
   charts/trino
@@ -24,6 +25,9 @@ charts=(
   charts/postgres/legacy/data
 )
 
+# Deployment identity of the App of Apps, provided by the installer at deploy time
+app_of_apps_args=(--set repoURL=https://git.example/suite.git --set destination.namespace=ci)
+
 cleanup() {
   for chart in "${charts[@]}"; do
     rm -rf "$chart/Chart.lock" "$chart/charts"
@@ -34,10 +38,13 @@ trap cleanup EXIT
 for chart in "${charts[@]}"; do
   echo "==> Linting $chart"
   helm dependency build "$chart" >/dev/null
+  args=("$chart")
   values_file="$chart/values-prod.yaml"
   if [ -f "$values_file" ]; then
-    helm lint "$chart" -f "$values_file"
-  else
-    helm lint "$chart"
+    args+=(-f "$values_file")
   fi
+  if [ "$chart" = "charts/app-of-apps" ]; then
+    args+=("${app_of_apps_args[@]}")
+  fi
+  helm lint "${args[@]}"
 done
