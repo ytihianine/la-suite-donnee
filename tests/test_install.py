@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, call, patch
 import install
 import pytest
 import yaml
+from jinja2.nativetypes import NativeEnvironment
 
 # One step of each type, in install order
 STEPS = [
@@ -23,7 +24,7 @@ STEPS = [
         "description": "app-of-apps",
         "enable": True,
         "app_of_apps": "charts/app-of-apps",
-        "release_name": "app-of-apps",
+        "release_name": "la-suite-donnees",
     },
     {
         "name": "trino",
@@ -673,6 +674,112 @@ def test_deploy_argocd_never_shows_credentials():
         if "kubernetes.core.k8s" in task:
             # apply would copy the token into the last-applied annotation
             assert not task["kubernetes.core.k8s"].get("apply"), task["name"]
+
+
+def root_guard(tasks: list[dict]) -> tuple[dict, dict]:
+    """Return the tasks listing the Applications and refusing a second root."""
+    (listing,) = [task for task in tasks if "kubernetes.core.k8s_info" in task]
+    (guard,) = [task for task in tasks if "ansible.builtin.fail" in task]
+    return listing, guard
+
+
+def test_deploy_argocd_checks_for_another_root_before_any_change():
+    tasks = deploy_argocd_tasks()
+    listing, guard = root_guard(tasks)
+    (load,) = [task for task in tasks if "ansible.builtin.include_vars" in task]
+    changes = [task for task in tasks if "kubernetes.core.k8s" in task]
+
+    assert listing["kubernetes.core.k8s_info"] == {
+        "api_version": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "namespace": "{{ argocd_namespace }}",
+    }
+    assert listing["register"] in guard["vars"]["other_roots"]
+    # Neither the credentials nor the cluster are touched before the check
+    assert tasks.index(listing) < tasks.index(guard) < tasks.index(load)
+    assert all(tasks.index(guard) < tasks.index(task) for task in changes)
+
+
+def application(name: str, path: str | None = None) -> dict:
+    """Return an Application as listed by k8s_info, from a single source or not."""
+    if path is None:
+        return {"metadata": {"name": name}, "spec": {"sources": []}}
+    source = {"repoURL": "https://git.example/suite.git", "path": path}
+    return {"metadata": {"name": name}, "spec": {"source": source}}
+
+
+def other_roots(applications: list[dict], app_of_apps: str) -> list[str]:
+    """Return the Applications the guard reports, rendering its own expressions."""
+    _, guard = root_guard(deploy_argocd_tasks())
+    env = NativeEnvironment()
+    context = {
+        "install_step": {
+            "app_of_apps": app_of_apps,
+            "release_name": "la-suite-donnees",
+        },
+        "argocd_applications": {"resources": applications},
+    }
+    context["root_chart_path"] = env.from_string(
+        guard["vars"]["root_chart_path"]
+    ).render(context)
+    found = env.from_string(guard["vars"]["other_roots"]).render(context)
+    fails = env.from_string("{{ " + guard["when"] + " }}").render(
+        context | {"other_roots": found}
+    )
+    assert fails is bool(found)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("applications", "app_of_apps", "expected"),
+    [
+        # Root created under the former release_name, next to an app chart
+        (
+            [
+                application("app-of-apps", "charts/app-of-apps"),
+                application("superset", "charts/superset"),
+            ],
+            "charts/app-of-apps",
+            ["app-of-apps"],
+        ),
+        (
+            [application("app-of-apps", "charts/app-of-apps/")],
+            "charts/app-of-apps",
+            ["app-of-apps"],
+        ),
+        (
+            [application("app-of-apps", "charts/app-of-apps")],
+            "charts/app-of-apps/",
+            ["app-of-apps"],
+        ),
+        # The root of this release_name is updated, not refused
+        (
+            [application("la-suite-donnees", "charts/app-of-apps")],
+            "charts/app-of-apps",
+            [],
+        ),
+        ([application("superset", "charts/superset")], "charts/app-of-apps", []),
+        ([application("multi-source")], "charts/app-of-apps", []),
+        ([], "charts/app-of-apps", []),
+    ],
+)
+def test_deploy_argocd_refuses_another_root(applications, app_of_apps, expected):
+    assert other_roots(applications, app_of_apps) == expected
+
+
+def test_deploy_argocd_refusal_explains_the_migration():
+    _, guard = root_guard(deploy_argocd_tasks())
+    message = guard["ansible.builtin.fail"]["msg"]
+    assert "other_roots" in message
+    assert "--cascade=false" in message
+    assert "readme.md" in message
+    # The cited section exists, listed in the table of contents
+    (section,) = re.findall(r'"([^"]+)" of readme.md', message)
+    assert section == "Mise à niveau vers le nom la-suite-donnees"
+    readme = (install.CURR_DIR / "readme.md").read_text().splitlines()
+    assert f"## {section}" in readme
+    anchor = section.lower().replace(" ", "-")
+    assert f"  - [{section}](#{anchor})" in readme
 
 
 def test_main_stops_after_failed_step(monkeypatch):

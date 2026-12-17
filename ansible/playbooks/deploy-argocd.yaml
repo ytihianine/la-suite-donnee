@@ -12,6 +12,43 @@
     repo_private: "{{ argocd_repo_private | default(false) | bool }}"
     repo_secret_name: "{{ install_step.release_name }}-repo"
   tasks:
+    # Another root Application deploying the same chart, such as one created
+    # under a former release_name, would render the same generated
+    # Applications: the two roots would fight over them, and deleting one in
+    # cascade would delete applications and their data. Checked before any
+    # change to the cluster.
+    - name: List the Applications of the Argo CD namespace
+      kubernetes.core.k8s_info:
+        api_version: argoproj.io/v1alpha1
+        kind: Application
+        namespace: "{{ argocd_namespace }}"
+      register: argocd_applications
+
+    - name: Refuse a second root Application for the App of Apps
+      vars:
+        # Compared with or without a trailing slash
+        root_chart_path: "{{ install_step.app_of_apps | trim('/') }}"
+        other_roots: >-
+          {{ argocd_applications.resources
+             | rejectattr('metadata.name', 'equalto', install_step.release_name)
+             | selectattr('spec.source', 'defined')
+             | selectattr('spec.source.path', 'defined')
+             | selectattr('spec.source.path', 'in',
+                          [root_chart_path, root_chart_path ~ '/'])
+             | map(attribute='metadata.name') | list }}
+      when: other_roots | length > 0
+      ansible.builtin.fail:
+        msg: >-
+          The Application(s) {{ other_roots | join(', ') }} already deploy the
+          App of Apps chart {{ root_chart_path }} in {{ argocd_namespace }}. A
+          second root Application {{ install_step.release_name }} would fight
+          over the generated Applications. Delete {{ other_roots | join(', ') }}
+          without cascade, for example with: argocd app delete {{
+          other_roots | first }} --cascade=false. Never delete it in cascade:
+          that deletes every application and its data. Then run the step
+          again. See the section "Mise à niveau vers le nom la-suite-donnees"
+          of readme.md. Nothing was changed in the cluster.
+
     # The token never leaves these two tasks: no_log keeps it out of the output
     - name: Load the private repository credentials
       when: repo_private | bool

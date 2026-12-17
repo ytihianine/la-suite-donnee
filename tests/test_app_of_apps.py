@@ -1,4 +1,5 @@
 import posixpath
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -10,6 +11,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CHART = REPO_ROOT / "charts" / "app-of-apps"
 CATALOGUE = CHART / "values-prod.yaml"
+# Helm chart names: lowercase ASCII letters and digits, words separated by dashes
+HELM_CHART_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 REPO_URL = "https://git.example/suite.git"
 APP_NAMESPACE = "user-demo"
@@ -60,7 +63,7 @@ def helm_template(
         [
             "helm",
             "template",
-            "app-of-apps",
+            "la-suite-donnees",
             str(CHART),
             "--namespace",
             ARGOCD_NAMESPACE,
@@ -322,3 +325,47 @@ def test_alignment_reports_file_parameters_mismatch():
     chart_steps["superset"]["file_values"][0]["path"] = "superset_config_override.py"
     (error,) = alignment_errors(apps, chart_steps)
     assert error.startswith("superset (charts/superset): catalogue fileParameters")
+
+
+def root_name_errors(chart_name: str, release_name: str) -> list[str]:
+    """List the problems with the names of the App of Apps chart and root Application.
+
+    The chart is named like the root Application it is deployed as (the
+    release_name of the app_of_apps step of install.yaml), with a valid Helm
+    chart name. Each message gives the values concerned.
+    """
+    errors = []
+    if chart_name != release_name:
+        errors.append(
+            f"Chart.yaml name {chart_name} "
+            f"!= install.yaml app_of_apps release_name {release_name}"
+        )
+    if not HELM_CHART_NAME.fullmatch(chart_name):
+        errors.append(
+            f"Chart.yaml name {chart_name} is not a valid Helm chart name: "
+            "lowercase ASCII letters, digits and dashes only"
+        )
+    return errors
+
+
+def test_root_application_is_named_like_the_chart():
+    chart_name = yaml.safe_load((CHART / "Chart.yaml").read_text())["name"]
+    options = install.load_from_yaml(install.OPTIONS_PATH)
+    (step,) = [step for step in options.steps if step.step_type == "app_of_apps"]
+    errors = root_name_errors(chart_name, step.data["release_name"])
+    assert not errors, "\n".join(errors)
+    assert chart_name == "la-suite-donnees"
+
+
+def test_root_name_reports_mismatch_with_both_values():
+    (error,) = root_name_errors("la-suite-donnees", "app-of-apps")
+    assert error == (
+        "Chart.yaml name la-suite-donnees "
+        "!= install.yaml app_of_apps release_name app-of-apps"
+    )
+
+
+@pytest.mark.parametrize("name", ["la-suite-données", "La-Suite-Donnees", "suite_"])
+def test_root_name_rejects_invalid_helm_chart_name(name):
+    (error,) = root_name_errors(name, name)
+    assert error.startswith(f"Chart.yaml name {name} is not a valid Helm chart name")

@@ -1,8 +1,9 @@
 ---
 # Méthode de déploiement :
-# - argocd : l'étape app-of-apps amorce l'App of Apps, qui déploie depuis Git
-#   les applications activées dans son catalogue
-#   (charts/app-of-apps/values-prod.yaml). Les étapes de chart sont ignorées.
+# - argocd : l'étape app-of-apps amorce l'App of Apps : elle crée l'Application
+#   racine la-suite-donnees, qui déploie depuis Git les applications activées
+#   dans son catalogue (charts/app-of-apps/values-prod.yaml). Les étapes de
+#   chart sont ignorées.
 # - helm : chaque étape de chart activée est installée avec Helm.
 #   L'étape app-of-apps est ignorée.
 deployment_method: argocd
@@ -43,7 +44,9 @@ install_steps:
     description: "Amorcer l'App of Apps (applications de son catalogue)"
     enable: true
     app_of_apps: charts/app-of-apps
-    release_name: app-of-apps
+    # Nom de l'Application racine dans ArgoCD, identique au nom du chart
+    # (charts/app-of-apps/Chart.yaml)
+    release_name: la-suite-donnees
     wait: true
     wait_timeout: 1800 # secondes
   # ===========================
