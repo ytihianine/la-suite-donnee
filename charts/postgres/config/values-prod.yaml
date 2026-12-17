@@ -18,10 +18,10 @@ cnpg-cluster:
     resources:
       limits:
         cpu: "2"
-        memory: 10Gi
+        memory: 5Gi
       requests:
         cpu: 250m
-        memory: 5Gi
+        memory: 1Gi
     roles:
       - name: airflow_admin_role
         ensure: present
