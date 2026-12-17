@@ -31,6 +31,10 @@ cnpg-cluster:
           - pg_read_all_data
         passwordSecret:
           name: db-data-analyst-secret
+      - name: airflow_task_writer_role
+        ensure: present
+        comment: "Role pour les tâches d'Airflow"
+        login: false
       - name: airflow_task_writer
         ensure: present
         comment: "Pour les tâches Airflow"
@@ -40,5 +44,5 @@ cnpg-cluster:
   databases:
     - name: data_store
       ensure: present
-      owner: airflow_task_writer
+      owner: airflow_task_writer_role
       databaseReclaimPolicy: retain
