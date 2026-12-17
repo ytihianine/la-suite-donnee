@@ -166,6 +166,9 @@ airflow:
       size: 1Gi
       # If using a custom storageClass, pass name ref to all statefulSets here
       storageClassName: "longhorn"
+      persistentVolumeClaimRetentionPolicy:
+        whenDeleted: Delete
+      #   whenScaled: Delete
 
   # Git sync
   dags:
