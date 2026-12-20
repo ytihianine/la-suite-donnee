@@ -1,5 +1,5 @@
 # Define ARGS (Defaults, overridden in Git CI)
-ARG AIRFLOW_VERSION=3.4.0
+ARG AIRFLOW_VERSION=3.4.1
 
 # ------------------------------------------
 # Install apps and packages
