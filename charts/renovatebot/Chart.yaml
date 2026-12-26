@@ -7,5 +7,5 @@ appVersion: "1.0"
 
 dependencies:
 - name: renovate
-  version: 47.18.1
+  version: 47.38.5
   repository: https://docs.renovatebot.com/helm-charts
